@@ -185,7 +185,7 @@ async def cbuae_usd(day: date) -> list[MarketObservation]:
             continue
         root = html.fromstring(await document(f"{CBUAE_DATES_URL}?dateTime={observed}"))
         values = root.xpath('//tr[td[normalize-space(.)="US Dollar"]]/td[last()]')
-        headers = " ".join(root.text_content().split())
+        headers = " ".join(" ".join(root.itertext()).split())
         # Do not attribute a stale server response to the date in our query.
         if not values or not re.search(
             rf"\b0?{observed.day} {calendar.month_name[observed.month]} {observed.year}\b",
