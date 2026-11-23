@@ -7,7 +7,9 @@ from fastapi.responses import FileResponse
 from pensieve.web import (
     auth_routes,
     chat,
+    discover,
     favicons,
+    feed_review,
     insights,
     items,
     manage,
@@ -21,6 +23,8 @@ from pensieve.web import (
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 router.include_router(auth_routes.router)
+router.include_router(discover.router)
+router.include_router(feed_review.router)
 router.include_router(reader.router)
 router.include_router(items.router)
 router.include_router(chat.router)
