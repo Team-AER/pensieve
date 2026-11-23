@@ -4,9 +4,9 @@
   player.dataset.ready = 'true';
 
   const status = document.querySelector('[data-brief-status]');
-  const chapters = [...document.querySelectorAll('[data-brief-chapter]')].map((story) => ({
-    title: story.querySelector('h3').textContent.trim(),
-    text: [...story.querySelectorAll('h3, .wb-summary, .wb-why')].map(node => node.textContent.trim()).join('. '),
+  const chapters = [...document.querySelectorAll('[data-brief-transcript-chapter]')].map((story) => ({
+    title: story.querySelector('strong').textContent.trim(),
+    text: story.querySelector('p').textContent.trim(),
   }));
   const play = player.querySelector('[data-brief-play]');
   const previous = player.querySelector('[data-brief-prev]');

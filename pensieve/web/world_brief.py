@@ -37,6 +37,8 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
         {key: remove_citation_markers(value) if key in copy_fields else value for key, value in story.items()}
         for story in body.get("stories", [])
     ]
+    for story in stories:
+        story["narration"] = brief_audio.chapter_narration(story)
     lead = stories[0] if stories else None
     sections = [
         {"key": key, "label": title, "stories": grouped}

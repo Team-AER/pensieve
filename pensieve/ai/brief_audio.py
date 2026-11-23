@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+from textwrap import shorten
 
 import httpx
 
@@ -24,11 +25,15 @@ MAX_AUDIO_BYTES = 4 * 1024 * 1024
 _slots = asyncio.Semaphore(1)
 
 
+def chapter_narration(story: dict) -> str:
+    takeaway = shorten(remove_citation_markers(story.get("takeaway") or story["summary"]), 180, placeholder="…")
+    context = shorten(remove_citation_markers(story["why"]), 180, placeholder="…")
+    return f"{takeaway.rstrip('.!?')}. Why it matters. {context}"
+
+
 def chapter_texts(edition: Insight) -> list[str]:
     return [
-        remove_citation_markers(
-            f"{story['headline'].rstrip('.!?')}. {story['summary']} Why it matters. {story['why']}"
-        )
+        chapter_narration(story)
         for section in SECTIONS
         for story in edition.body.get("stories", [])
         if story["section"] == section

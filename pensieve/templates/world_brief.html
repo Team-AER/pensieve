@@ -134,7 +134,7 @@
           <summary class="btn btn-ghost">Read the transcript {{ m.icon('chevron-down', 14) }}</summary>
           <div class="wb-transcript-text wb-reveal">
           {% for section in sections %}{% for story in section.stories %}
-          <div><strong>{{ story.headline }}</strong><p>{{ story.summary }} <strong>Why it matters.</strong> {{ story.why }}</p></div>
+          <div data-brief-transcript-chapter><strong>{{ story.headline }}</strong><p>{{ story.narration }}</p></div>
           {% endfor %}{% endfor %}
           </div>
         </details>

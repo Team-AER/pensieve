@@ -39,7 +39,7 @@ async def test_gateway_audio_is_owned_and_bound_to_revision(client, session, use
     assert encoded.content.startswith(b"ID3") and encoded.headers["Cache-Control"] == "private, no-store"
     assert (await client.post(path, headers=headers, data=params)).content == encoded.content
     assert len(calls) == 1 and calls[0][1:] == ("af_heart", "pensieve-kokoro")
-    assert calls[0][0] == "One headline. A summary. Why it matters. Context."
+    assert calls[0][0] == "A summary. Why it matters. Context."
     page = await client.get("/insights/world-brief", headers=headers)
     assert "A summary." in page.text and "[7, 9]" not in page.text
     assert (
