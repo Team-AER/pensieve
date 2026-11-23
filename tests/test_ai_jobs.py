@@ -71,6 +71,7 @@ def test_function_registry_matches_queue_contract():
         queue.AI_SUMMARIZE_ITEM,
         queue.AI_SUMMARIZE_ITEMS,
         queue.AI_DAILY_PAPER,
+        queue.AI_WORLD_BRIEF,
         queue.AI_SUMMARY_SWEEP,
     ]
     names = {c.coroutine.__name__: c for c in CRON_JOBS}

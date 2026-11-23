@@ -7,6 +7,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import format_datetime
+from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from lxml import etree
@@ -88,7 +89,7 @@ def parse_opml(xml: bytes | str) -> list[_Outline]:
     return outlines
 
 
-async def import_opml(session: AsyncSession, user: User, xml: bytes) -> ImportResult:
+async def import_opml(session: AsyncSession, user: User, xml: bytes, *, notify: bool = True) -> ImportResult:
     """Create folders and feeds for ``user`` from OPML. Duplicates (existing or repeated) are skipped."""
     outlines = parse_opml(xml)
     result = ImportResult()
@@ -131,6 +132,8 @@ async def import_opml(session: AsyncSession, user: User, xml: bytes) -> ImportRe
         result.added.append(feed)
 
     await session.flush()
+    if not notify:
+        return result
     await session.commit()  # rows must be visible before the AI worker looks them up
     # Feeds that landed without a folder get an AI filing suggestion, exactly as add_feed does.
     for feed in result.added:
@@ -185,4 +188,14 @@ def export_opml(user: User, feeds: list[Feed], folders: list[Folder]) -> bytes:
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-__all__ = ["ImportResult", "OPMLError", "export_opml", "import_opml", "parse_opml"]
+WORLD_BRIEF_BUNDLE = "world-brief"
+_BUNDLE_PATH = Path(__file__).with_name("bundles") / "world-brief.opml"
+
+
+def world_brief_sources() -> list[_Outline]:
+    return parse_opml(_BUNDLE_PATH.read_bytes())
+
+
+async def provision_world_brief(session: AsyncSession, user: User) -> ImportResult:
+    """Install the named bundle in the caller's transaction, without fetching or notifying."""
+    return await import_opml(session, user, _BUNDLE_PATH.read_bytes(), notify=False)

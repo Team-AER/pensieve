@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Annotated
 from urllib.parse import urlsplit
 
@@ -10,6 +11,7 @@ from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pensieve import invitation
 from pensieve.auth import (
     SESSION_COOKIE,
     SESSION_MAX_AGE_S,
@@ -111,7 +113,7 @@ async def login_submit(
     if retry_after:
         return fail("Too many failed sign-ins. Try again later.", 429, {"Retry-After": str(retry_after)})
     user = await session.scalar(select(User).where(func.lower(User.email) == email))
-    if user is None or not verify_password(password, user.password_hash):
+    if user is None or invitation.is_pending(user) or not verify_password(password, user.password_hash):
         await limiter.record_failure(key)
         return fail("That email and password don't match.", 401)
     await limiter.reset(key)
@@ -170,5 +172,61 @@ async def setup_submit(
     session.add(user)
     await session.commit()
     response = RedirectResponse(WELCOME, status_code=303)
+    set_session(response, user)
+    return response
+
+
+def _activation_page(
+    request: Request,
+    *,
+    valid: bool,
+    error: str = "",
+    status_code: int = 200,
+    token: str = "",
+):
+    return render(
+        request,
+        "activate.html",
+        {"valid": valid, "error": error, "activation_path": request.url.path, "activation_token": token},
+        status_code=status_code,
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+
+
+@router.get("/activate/{uid}")
+async def activate_page(request: Request, uid: uuid.UUID):
+    return _activation_page(request, valid=True)
+
+
+@router.post("/activate/{uid}")
+async def activate_submit(
+    request: Request,
+    session: DB,
+    uid: uuid.UUID,
+    token: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+    password_confirm: Annotated[str, Form()] = "",
+    csrf_token: Annotated[str, Form()] = "",
+):
+    if not check_csrf(csrf_token, None):
+        return _activation_page(
+            request, valid=False, error="The form expired. Open the link again.", status_code=403
+        )
+    user = await session.scalar(select(User).where(User.id == uid).with_for_update())
+    if user is None or not invitation.valid(user, token):
+        return _activation_page(request, valid=False, status_code=404)
+    if not 8 <= len(password) <= 1024 or password != password_confirm:
+        return _activation_page(
+            request,
+            valid=True,
+            error="Enter matching passwords of at least 8 characters.",
+            status_code=400,
+            token=token,
+        )
+    user.password_hash = hash_password(password)
+    invitation.consume(user)
+    await session.commit()
+    response = RedirectResponse(await landing(session, user, "/"), status_code=303)
+    response.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
     set_session(response, user)
     return response

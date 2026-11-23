@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head>
+    <title>Daily World Brief sources</title>
+  </head>
+  <body>
+    <outline text="Top of the World" title="Top of the World">
+      <outline type="rss" text="10 Things Global News" title="10 Things Global News" xmlUrl="https://www.10things.news/feed" htmlUrl="https://www.10things.news/" />
+    </outline>
+    <outline text="Business and Markets" title="Business and Markets">
+      <outline type="rss" text="StockTitan Market Coverage via Google News" title="StockTitan Market Coverage via Google News" xmlUrl="https://news.google.com/rss/search?q=site%3Astocktitan.net%2Farticles+stock+market+when%3A14d&amp;hl=en-US&amp;gl=US&amp;ceid=US%3Aen" htmlUrl="https://www.stocktitan.net/" />
+      <outline type="rss" text="Reuters Markets via Google News" title="Reuters Markets via Google News" xmlUrl="https://news.google.com/rss/search?q=site%3Areuters.com%2Fmarkets+when%3A7d&amp;hl=en-US&amp;gl=US&amp;ceid=US%3Aen" htmlUrl="https://www.reuters.com/markets/" />
+    </outline>
+    <outline text="Technology and AI" title="Technology and AI">
+      <outline type="rss" text="CNBC Technology" title="CNBC Technology" xmlUrl="https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&amp;id=19854910" htmlUrl="https://www.cnbc.com/technology/" />
+      <outline type="rss" text="POLITICO Politics" title="POLITICO Politics" xmlUrl="https://rss.politico.com/politics-news.xml" htmlUrl="https://www.politico.com/" />
+      <outline type="rss" text="RIO Rundown" title="RIO Rundown" xmlUrl="https://riorundown.substack.com/feed" htmlUrl="https://riorundown.substack.com/" />
+    </outline>
+    <outline text="Built World and Energy" title="Built World and Energy">
+      <outline type="rss" text="IEA Data Centres via Google News" title="IEA Data Centres via Google News" xmlUrl="https://news.google.com/rss/search?q=site%3Aiea.org+data+centres+electricity+when%3A60d&amp;hl=en-US&amp;gl=US&amp;ceid=US%3Aen" htmlUrl="https://www.iea.org/news" />
+    </outline>
+    <outline text="Spectacular" title="Spectacular">
+      <outline type="rss" text="NASA News Releases" title="NASA News Releases" xmlUrl="https://www.nasa.gov/news-release/feed/" htmlUrl="https://www.nasa.gov/news/" />
+    </outline>
+    <outline text="On the Radar" title="On the Radar">
+      <outline type="rss" text="Federal Reserve Press Releases" title="Federal Reserve Press Releases" xmlUrl="https://www.federalreserve.gov/feeds/press_all.xml" htmlUrl="https://www.federalreserve.gov/newsevents/pressreleases.htm" />
+      <outline type="rss" text="Gulf News Aviation via Google News" title="Gulf News Aviation via Google News" xmlUrl="https://news.google.com/rss/search?q=site%3Agulfnews.com+UAE+Dubai+flights+when%3A14d&amp;hl=en-US&amp;gl=US&amp;ceid=US%3Aen" htmlUrl="https://gulfnews.com/" />
+    </outline>
+  </body>
+</opml>

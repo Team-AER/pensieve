@@ -8,12 +8,13 @@ import json
 import sys
 import uuid
 from datetime import date, datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
 from pensieve import models
-from pensieve.ai import categorize, insights, memory, paper, retry
+from pensieve.ai import categorize, insights, memory, paper, retry, world_brief
 from pensieve.ai.client import LLMClient
 from pensieve.config import get_settings
 from pensieve.db import dispose_engine, session_scope
@@ -60,6 +61,31 @@ async def cmd_paper(args: argparse.Namespace) -> int:
         print(f"{row.title}: {body['story_count']} stories from {body['item_count']} items")
         for sec in body["sections"]:
             print(f"  {sec['title']}: {sec['count']} ({sec['unread']} unread)")
+    return 0
+
+
+async def cmd_world_brief(args: argparse.Namespace) -> int:
+    day = date.fromisoformat(args.day) if args.day else world_brief.local_day()
+    inputs = None
+    if args.inputs:
+        inputs = world_brief.EditionInputs.model_validate_json(args.inputs.read_bytes())
+    client = LLMClient()
+    try:
+        async with session_scope() as session:
+            user = await _user_by_email(session, args.email)
+            if inputs is not None:
+                await world_brief.save_edition(
+                    session, user, day, world_brief.INPUT_KIND, inputs.model_dump(mode="json")
+                )
+            if args.inputs_only:
+                print(f"Saved market and calendar inputs for {day}.")
+                return 0
+            body = await world_brief.generate(session, user, client, day, inputs=inputs)
+            print(
+                f"World Brief for {day}: {len(body['stories'])} stories using {body['model'] or 'no model'}"
+            )
+    finally:
+        await client.aclose()
     return 0
 
 
@@ -173,6 +199,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("email")
     p.add_argument("--day", help="YYYY-MM-DD (default today)")
     p.set_defaults(fn=cmd_paper)
+    p = sub.add_parser("world-brief", help="generate a World Brief or store dated market and radar inputs")
+    p.add_argument("email")
+    p.add_argument("--day", help="YYYY-MM-DD (default today)")
+    p.add_argument("--inputs", type=Path, help="JSON containing sourced markets and radar entries")
+    p.add_argument("--inputs-only", action="store_true", help="store the inputs without calling the model")
+    p.set_defaults(fn=cmd_world_brief)
     p = sub.add_parser("summaries", help="enqueue eager summaries for recent items that have none")
     p.add_argument("email")
     p.add_argument("--days", type=int, default=2, help="look back this many days (default 2)")
@@ -192,6 +224,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("health", help="gateway health")
     p.set_defaults(fn=cmd_health)
     args = parser.parse_args(argv)
+    if args.cmd == "world-brief" and args.inputs_only and not args.inputs:
+        parser.error("--inputs-only requires --inputs")
 
     async def run() -> int:
         try:

@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% import "_shell.html" as shell with context %}
+{% block title %}Daily World Brief · Pensieve{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ static('world-brief.css') }}">{% endblock %}
+{% block body %}
+<div class="app page" id="app">
+  {{ shell.topbar(user, 'insights') }}
+  <main id="main" class="page-body wb" tabindex="-1">
+    <nav class="wb-nav seg" aria-label="Insights" hx-boost="false">
+      <a class="seg-btn" href="/insights">The paper</a>
+      <a class="seg-btn" href="/insights/digest">Digest</a>
+      <a class="seg-btn" href="/insights/weekly">Weekly review</a>
+      <a class="seg-btn on" href="/insights/world-brief" aria-current="page">World Brief</a>
+    </nav>
+    <header class="wb-masthead">
+      <h1>Daily World Brief</h1>
+      {% if edition_date or history %}
+      <div class="wb-edition-meta">
+        {% if edition_date %}
+        <time class="wb-date" datetime="{{ edition.period }}">{{ edition_date.strftime('%A, %d %B %Y') }}</time>
+        {% endif %}
+        {% if brief.preview_label %}<span class="chip wb-preview" title="{{ brief.preview_label }}">Historical preview</span>{% endif %}
+        {% if history %}
+        <details class="wb-editions">
+          <summary class="btn btn-sm">Earlier editions {{ m.icon('chevron-down', 14) }}</summary>
+          <nav class="wb-reveal" aria-label="Edition archive" hx-boost="false">
+          {% for entry in history %}
+            <a href="/insights/world-brief?edition={{ entry.period }}"{% if edition and entry.period == edition.period %} aria-current="page"{% endif %}>{{ entry.period|date_long }}</a>
+          {% endfor %}
+          </nav>
+        </details>
+        {% endif %}
+      </div>
+      {% endif %}
+    </header>
+
+    {% if edition %}
+      {% if lead %}
+      <div class="wb-front">
+        <div class="wb-lead">
+          <p class="wb-kicker">Lead story</p>
+          <h2><a href="#lead-story" hx-boost="false">{{ lead.headline }}</a></h2>
+          <p class="wb-lead-deck">{{ lead.summary }}</p>
+          <a class="btn btn-primary wb-listen" href="#brief-audio" hx-boost="false">Listen to the edition {{ m.icon('chevron-down', 14) }}</a>
+        </div>
+        <aside class="wb-quick" aria-labelledby="quick-read">
+          <h2 id="quick-read">The day in 30 seconds</h2>
+          <ol>{% for story in quick_read %}<li>{{ story.takeaway }}</li>{% endfor %}</ol>
+        </aside>
+      </div>
+      {% endif %}
+
+      <nav class="wb-jump" aria-label="Edition sections" hx-boost="false">
+        {% for section in sections %}<a class="chip" href="#{{ section.key }}">{{ section.label }}</a>{% endfor %}
+        <a class="chip" href="#radar">On the Radar</a>
+      </nav>
+
+      {% if markets %}
+      <section class="wb-market" aria-labelledby="market-heading">
+        <h2 id="market-heading">Market snapshot</h2>
+        <ul class="wb-quote-grid">
+        {% for quote in markets[:4] %}{% include "partials/world_brief_quote.html" %}{% endfor %}
+        </ul>
+        {% if markets|length > 4 %}
+        <details class="wb-market-more">
+          <summary class="btn btn-ghost">More market quotes {{ m.icon('chevron-down', 14) }}</summary>
+          <ul class="wb-quote-grid wb-reveal">
+          {% for quote in markets[4:] %}{% include "partials/world_brief_quote.html" %}{% endfor %}
+          </ul>
+        </details>
+        {% endif %}
+      </section>
+      {% endif %}
+
+      <div class="wb-columns">
+        <div class="wb-articles">
+          {% for section in sections %}
+          <section class="wb-section" id="{{ section.key }}" tabindex="-1" aria-labelledby="{{ section.key }}-title">
+            <h2 id="{{ section.key }}-title">{{ section.label }}</h2>
+            {% for story in section.stories %}
+            <article class="wb-story" data-brief-chapter{% if story is sameas lead %} id="lead-story" tabindex="-1"{% endif %}>
+              <h3>{{ story.headline }}</h3>
+              <p class="wb-summary">{{ story.summary }}</p>
+              <p class="wb-why"><strong>Why it matters</strong> {{ story.why }}</p>
+              <ul class="wb-sources" aria-label="Sources">
+                {% for source in story.sources %}
+                <li><a href="{{ source.url }}" rel="noreferrer" hx-boost="false">{{ source.publisher }}</a>{% if source.provenance != 'reporting' %} <span>{{ source.provenance }}</span>{% endif %}</li>
+                {% endfor %}
+                {% if story.secondary_only %}<li class="wb-secondary">Secondary coverage only</li>{% endif %}
+              </ul>
+            </article>
+            {% endfor %}
+          </section>
+          {% else %}
+          <section class="card insight-card">{{ m.empty_state('No stories in this edition', 'Market and calendar information will appear when sources are available.', 'digest', ai=True) }}</section>
+          {% endfor %}
+        </div>
+
+        <section class="wb-radar" id="radar" tabindex="-1" aria-labelledby="radar-title">
+          <h2 id="radar-title">On the Radar</h2>
+          <p class="wb-radar-caption">Next seven days</p>
+          {% if brief.radar %}
+          <ol>{% for event in brief.radar %}
+            <li>
+              <time datetime="{{ event.starts_at }}">{{ event.date }}{% if event.time_label %} · {{ event.time_label }}{% endif %}</time>
+              <strong>{{ event.title }}</strong>
+              {% if event.status != 'scheduled' %}<span>{{ event.status|capitalize }}</span>{% endif %}
+              {% if event.note %}<p>{{ event.note }}</p>{% endif %}
+              <a href="{{ event.url }}" hx-boost="false" rel="noreferrer">{{ event.source }}</a>
+            </li>
+          {% endfor %}</ol>
+          {% else %}
+          <p>No sourced events in this window.</p>
+          {% endif %}
+        </section>
+      </div>
+
+      {% if sections %}
+      <section class="wb-audio" id="brief-audio" tabindex="-1" aria-labelledby="brief-audio-title">
+        <div><h2 id="brief-audio-title">Listen to the edition</h2><p data-brief-status aria-live="polite">Choose a chapter to begin.</p></div>
+        <div class="wb-player" data-brief-player hidden>
+          <div class="wb-transport" role="group" aria-label="Chapter playback">
+            <button class="btn" type="button" data-brief-prev>Previous</button>
+            <button class="btn btn-primary" type="button" data-brief-play>Play</button>
+            <button class="btn" type="button" data-brief-next>Next</button>
+          </div>
+          <div class="wb-audio-options">
+            <label>Speed <select class="input" data-brief-speed><option value="0.85">0.85×</option><option value="1" selected>1×</option><option value="1.2">1.2×</option><option value="1.5">1.5×</option></select></label>
+            <label>Voice <select class="input" data-brief-voice></select></label>
+          </div>
+        </div>
+        <details class="wb-transcript">
+          <summary class="btn btn-ghost">Read the transcript {{ m.icon('chevron-down', 14) }}</summary>
+          <div class="wb-transcript-text wb-reveal">
+          {% for section in sections %}{% for story in section.stories %}
+          <div><strong>{{ story.headline }}</strong><p>{{ story.summary }} {{ story.why }}</p></div>
+          {% endfor %}{% endfor %}
+          </div>
+        </details>
+      </section>
+      {% endif %}
+      {% if brief.coverage %}<p class="wb-coverage">{{ brief.coverage }}</p>{% endif %}
+      {% if brief.timezone %}<p class="wb-coverage">Edition time zone {{ brief.timezone|replace('_', ' ') }}</p>{% endif %}
+    {% else %}
+      <section class="card insight-card">
+        {{ m.empty_state('No edition yet', 'Generate today’s edition when your feeds have stories.' if can_generate else 'Daily editions will appear here when they are available.', 'digest', ai=True) }}
+      </section>
+    {% endif %}
+    {% if source_health %}
+    <details class="wb-source-health">
+      <summary>Source health</summary>
+      <ul>
+        {% for source in source_health %}
+        <li>
+          <a href="{{ source.preview_url }}">{{ source.title }}</a>
+          <span>{% if source.paused %}Paused{% elif source.success %}Last successful poll {{ source.success|timeago }}{% else %}Waiting for first successful poll{% endif %}</span>
+          {% if source.latest %}<span>Latest article {{ source.latest|timeago }}</span>{% endif %}
+          {% if source.error %}<span>{{ source.error }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+    {% if can_generate %}
+    <div class="wb-edition-actions">
+      {% if queued %}<p role="status">Generation queued. Return here when the edition is ready.</p>{% endif %}
+      <form action="/insights/world-brief/generate" method="post" hx-boost="false">
+        {{ m.csrf_field(csrf_token) }}
+        <button class="btn" type="submit">Generate today’s edition</button>
+      </form>
+      <form action="/insights/world-brief/schedule" method="post" hx-boost="false">
+        {{ m.csrf_field(csrf_token) }}
+        <input type="hidden" name="enabled" value="{{ 'false' if scheduled else 'true' }}">
+        <button class="btn" type="submit">{{ 'Pause daily editions' if scheduled else 'Schedule daily editions' }}</button>
+        {% if scheduled %}<span>{{ schedule_time }}</span>{% endif %}
+      </form>
+    </div>
+    {% endif %}
+  </main>
+  {{ shell.tabbar('insights') }}
+  {{ shell.overlays() }}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ static('reader.js') }}" defer></script><script src="{{ static('world-brief.js') }}" defer></script>{% endblock %}

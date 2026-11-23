@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pensieve import models, queue
-from pensieve.ai import categorize, cluster, embeddings, insights, ledger, memory, paper
+from pensieve.ai import categorize, cluster, embeddings, insights, ledger, memory, paper, world_brief
 from pensieve.ai.client import LLMClient, LLMError
 from pensieve.ai.common import ai_on, user_feed_ids, utcnow
 from pensieve.ai.ledger import JOB_NS
@@ -466,6 +466,24 @@ async def ai_daily_paper(ctx: dict, user_id: str, day: str | None = None) -> Non
     await _guarded(ctx, "paper", uid, uid, work)
 
 
+async def ai_world_brief(ctx: dict, user_id: str, day: str) -> None:
+    uid = uuid.UUID(str(user_id))
+    target_day = date.fromisoformat(day)
+
+    async def work(session: AsyncSession, client: LLMClient) -> str:
+        user = await _load_user(session, uid)
+        if user is None or not ai_on(user):
+            return "AI disabled"
+        body = await world_brief.generate(session, user, client, target_day)
+        return f"{target_day.isoformat()}: {len(body['stories'])} sourced stories"
+
+    await _guarded(ctx, world_brief.KIND, uid, uid, work)
+
+
+def world_brief_job_id(user_id: uuid.UUID | str, day: date) -> str:
+    return queue.job_id_for(queue.AI_WORLD_BRIEF, f"{user_id}:{day.isoformat()}")
+
+
 async def ai_summarize_item(ctx: dict, user_id: str, item_id: str, hint: str = "") -> None:
     """One item, one model call: the reader's "Summarize now", or a rewrite carrying their note (``hint``)."""
     uid = uuid.UUID(str(user_id))
@@ -609,6 +627,17 @@ async def ai_dispatch_daily(ctx: dict, at: datetime | None = None) -> int:
                     ctx, queue.AI_DAILY_PAPER, str(user.id), job_id=paper_job_id(user.id, now_local.date())
                 )
             n += 1
+        for user in await _users_with(session, "world_brief_schedule"):
+            if not (user.settings or {}).get("world_brief_schedule") or not digest_due(user, now_local):
+                continue
+            day = now_local.date()
+            await _enqueue(
+                ctx,
+                queue.AI_WORLD_BRIEF,
+                str(user.id),
+                day.isoformat(),
+                job_id=world_brief_job_id(user.id, day),
+            )
     return n
 
 
@@ -655,6 +684,7 @@ FUNCTIONS: list = [
     ai_summarize_item,
     ai_summarize_items,
     ai_daily_paper,
+    ai_world_brief,
     ai_summary_sweep,
 ]
 CRON_JOBS: list = _cron_jobs()

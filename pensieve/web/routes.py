@@ -4,7 +4,19 @@ from pathlib import Path
 
 from fastapi.responses import FileResponse
 
-from pensieve.web import auth_routes, chat, favicons, insights, items, manage, reader, router, saved, search
+from pensieve.web import (
+    auth_routes,
+    chat,
+    favicons,
+    insights,
+    items,
+    manage,
+    reader,
+    router,
+    saved,
+    search,
+    world_brief,
+)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -14,6 +26,7 @@ router.include_router(items.router)
 router.include_router(chat.router)
 router.include_router(search.router)
 router.include_router(manage.router)
+router.include_router(world_brief.router)
 router.include_router(insights.router)
 router.include_router(favicons.router)
 router.include_router(saved.router)

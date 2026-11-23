@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     digest_hour_local: int = 7
     digest_minute_local: int = 30
     timezone: str = "Asia/Kolkata"
+    # Optional operator-provided normalised market and calendar endpoint. {date} can select an edition.
+    world_brief_inputs_url: str = ""
 
     # AI package (reasoning, output limits, embeddings probe, title-Jaccard clustering)
     # The LiteLLM proxy validates reasoning_effort against none/minimal/low/medium/high/xhigh/max before it

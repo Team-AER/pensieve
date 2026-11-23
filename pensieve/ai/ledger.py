@@ -36,6 +36,7 @@ KINDS: dict[str, str] = {
     queue.AI_WEEKLY_REVIEW: "weekly",
     queue.AI_REFRESH_PROFILE: "profile",
     queue.AI_DAILY_PAPER: "paper",
+    queue.AI_WORLD_BRIEF: "world_brief",
     queue.AI_SUMMARIZE_ITEMS: "summarize_items",
     queue.AI_SUMMARIZE_ITEM: "summarize",
 }

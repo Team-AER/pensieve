@@ -1,7 +1,11 @@
 # ruff: noqa: F811  (fixtures imported from test_web_support are used as test parameters)
+import re
+from urllib.parse import urlsplit
+
 from sqlalchemy import select
 
 from pensieve import models
+from pensieve.fetch.opml import world_brief_sources
 from pensieve.web.templating import make_csrf
 from tests.test_web_support import HTML, login, login_form, make_user, memory_limiter, seed_feed  # noqa: F401
 
@@ -151,13 +155,38 @@ async def test_first_sign_in_lands_somewhere_the_account_can_open(client, sessio
     assert r.status_code == 303 and r.headers["location"] == "/"
 
 
-async def test_admin_keeps_admin_next_and_invite_shows_sign_in_link(client, session):
+async def test_admin_invites_with_bundle_and_activation_link_can_be_used_once(client, session):
     admin = await make_user(session, models.UserRole.admin)
     await seed_feed(session, admin)
     r = await client.post("/login", data=login_form(admin.email, "password123", next="/manage/users"))
     assert r.headers["location"] == "/manage/users"
     headers = await login(client, admin)
     r = await client.post(
-        "/manage/users", data={"email": "new@example.com", "role": "reader"}, headers=headers
+        "/manage/users",
+        data={"email": "new@example.com", "role": "reader", "source_bundle": "world-brief"},
+        headers=headers,
     )
-    assert r.status_code == 200 and "Sign-in link" in r.text and "http://test/login" in r.text
+    assert r.status_code == 200 and "Activation link" in r.text
+    assert r.headers["Cache-Control"] == "no-store"
+    link = re.search(r'<code class="token-plain">([^<]+)</code>', r.text)
+    assert link
+    activation = urlsplit(link.group(1))
+    assert activation.path.startswith("/activate/") and len(activation.fragment) == 43
+    new = await session.scalar(select(models.User).where(models.User.email == "new@example.com"))
+    feeds = set(await session.scalars(select(models.Feed.url).where(models.Feed.user_id == new.id)))
+    assert feeds == {source.xml_url for source in world_brief_sources()}
+    r = await client.post(f"/manage/users/{new.id}/world-brief", headers=headers)
+    assert r.status_code == 200 and f"0 added, {len(feeds)} already subscribed" in r.text
+
+    r = await client.get(activation.path)
+    assert r.status_code == 200 and activation.fragment not in r.text
+    data = {
+        "token": activation.fragment,
+        "password": "newpassword123",
+        "password_confirm": "newpassword123",
+        "csrf_token": make_csrf(None),
+    }
+    r = await client.post(activation.path, data=data)
+    assert r.status_code == 303 and "pensieve_session" in r.cookies
+    r = await client.post(activation.path, data=data)
+    assert r.status_code == 404 and "already used" in r.text

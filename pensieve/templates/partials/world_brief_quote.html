@@ -1,0 +1,19 @@
+<li class="wb-quote">
+  <span class="wb-quote-label">{{ quote.label }}</span>
+  <strong class="wb-quote-value wb-{{ quote.direction }}">{{ quote.display_value or '—' }}</strong>
+  <span class="wb-quote-meta">{{ quote.status|capitalize }}{% if quote.session %} · {{ quote.session }}{% endif %}</span>
+  {% if quote.url %}
+  <a href="{{ quote.url }}" hx-boost="false" rel="noreferrer">{{ quote.source }}</a>
+  <time datetime="{{ quote.observed_at }}">{{ quote.time_label }}</time>
+  {% endif %}
+  {% if quote.alternatives %}
+  <details class="wb-quote-conflict">
+    <summary>Sources disagree</summary>
+    <ul class="wb-reveal">
+      {% for alternative in quote.alternatives %}
+      <li>{{ alternative.display_value }} <a href="{{ alternative.url }}" hx-boost="false" rel="noreferrer">{{ alternative.source }}</a></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</li>

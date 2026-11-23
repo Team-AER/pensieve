@@ -15,6 +15,7 @@ from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pensieve import invitation
 from pensieve.ai import ledger
 from pensieve.ai import retry as ai_retry
 from pensieve.auth import (
@@ -1362,19 +1363,31 @@ def require_admin(user: User) -> None:
         raise HTTPException(status_code=403, detail="Admin only")
 
 
-@router.get("/users")
-async def users_page(request: Request, user: CurrentUser, session: DB):
-    if user.role != UserRole.admin:
-        # A reader who opens this page's address (often the link the admin shared) goes to their Reader.
-        return RedirectResponse("/", status_code=303)
+async def _household_page(request: Request, session: AsyncSession, user: User, *, notice=None):
+    from pensieve.fetch.opml import world_brief_sources
+
     users = list(await session.scalars(select(User).order_by(User.created_at)))
-    return page(
+    response = page(
         request,
         user,
         "users",
         "manage/users.html",
-        {"users": users, "invited": None, "error": request.query_params.get("err")},
+        {
+            "users": users,
+            "invited": notice,
+            "error": request.query_params.get("err"),
+            "bundle_sources": world_brief_sources(),
+        },
     )
+    response.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    return response
+
+
+@router.get("/users")
+async def users_page(request: Request, user: CurrentUser, session: DB):
+    if user.role != UserRole.admin:
+        return RedirectResponse("/", status_code=303)
+    return await _household_page(request, session, user)
 
 
 @router.post("/users")
@@ -1385,38 +1398,60 @@ async def invite_user(
     email: Annotated[str, Form()] = "",
     display_name: Annotated[str, Form()] = "",
     role: Annotated[str, Form()] = "reader",
+    source_bundle: Annotated[str, Form()] = "",
 ):
+    from pensieve.fetch.opml import WORLD_BRIEF_BUNDLE, provision_world_brief
+
     require_admin(user)
     email = email.strip().lower()
-    if "@" not in email:
+    if "@" not in email or len(email) > 320:
         return RedirectResponse("/manage/users?err=Enter+a+valid+email.", status_code=303)
+    if source_bundle not in {"", WORLD_BRIEF_BUNDLE}:
+        raise HTTPException(status_code=400, detail="Unknown source bundle")
     if await session.scalar(select(User).where(func.lower(User.email) == email)):
         return RedirectResponse("/manage/users?err=That+email+is+already+a+user.", status_code=303)
-    temp_password = secrets.token_urlsafe(9)
     new_user = User(
         email=email,
-        display_name=display_name.strip()[:120] or email.split("@")[0],
-        password_hash=hash_password(temp_password),
+        display_name=display_name.strip()[:120] or email.split("@")[0][:120],
+        password_hash=hash_password(secrets.token_urlsafe(40)),
         role=UserRole.admin if role == "admin" else UserRole.reader,
         settings={},
     )
     session.add(new_user)
+    await session.flush()
+    activation_url = invitation.issue(new_user)
+    bundle = await provision_world_brief(session, new_user) if source_bundle else None
     await session.commit()
-    users = list(await session.scalars(select(User).order_by(User.created_at)))
-    return page(
+    return await _household_page(
         request,
+        session,
         user,
-        "users",
-        "manage/users.html",
-        {
-            "users": users,
-            "invited": {
-                "email": email,
-                "password": temp_password,
-                "signin_url": str(request.base_url).rstrip("/") + "/login",
-            },
-        },
+        notice={"email": email, "activation_url": activation_url, "bundle": bundle},
     )
+
+
+@router.post("/users/{user_id}/activate")
+async def renew_invitation(request: Request, user_id: uuid.UUID, user: CsrfUser, session: DB):
+    require_admin(user)
+    target = await session.scalar(select(User).where(User.id == user_id).with_for_update())
+    if target is None or not invitation.is_pending(target):
+        raise HTTPException(status_code=404, detail="Pending invitation not found")
+    link = invitation.issue(target)
+    return await _household_page(
+        request, session, user, notice={"email": target.email, "activation_url": link}
+    )
+
+
+@router.post("/users/{user_id}/world-brief")
+async def add_world_brief_sources(request: Request, user_id: uuid.UUID, user: CsrfUser, session: DB):
+    from pensieve.fetch.opml import provision_world_brief
+
+    require_admin(user)
+    target = await session.scalar(select(User).where(User.id == user_id).with_for_update())
+    if target is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    result = await provision_world_brief(session, target)
+    return await _household_page(request, session, user, notice={"email": target.email, "bundle": result})
 
 
 async def _target_user(session: AsyncSession, user_id: uuid.UUID) -> User:

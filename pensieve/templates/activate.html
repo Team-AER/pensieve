@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Set up your account · Pensieve{% endblock %}
+{% block body %}
+<main class="page-body" id="main" tabindex="-1">
+  <section class="card section" style="max-width: 34rem; margin: 2rem auto">
+    <h1>Set up your Pensieve account</h1>
+    {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+    {% if valid %}
+    <form action="{{ activation_path }}" method="post" hx-boost="false" data-activation-form hidden>
+      {{ m.csrf_field(csrf_token) }}
+      <input type="hidden" name="token" value="{{ activation_token }}">
+      <div class="field"><label for="new-password">Password</label><input class="input" id="new-password" type="password" name="password" autocomplete="new-password" minlength="8" maxlength="1024" required></div>
+      <div class="field"><label for="confirm-password">Confirm password</label><input class="input" id="confirm-password" type="password" name="password_confirm" autocomplete="new-password" minlength="8" maxlength="1024" required></div>
+      <button class="btn btn-primary" type="submit">Activate account</button>
+    </form>
+    <p data-activation-missing hidden>Open the full activation link from your household admin.</p>
+    <noscript><p>JavaScript is required to open the activation link.</p></noscript>
+    {% elif not error %}<p>This activation link has expired or was already used. Ask your household admin for a new link.</p>{% endif %}
+  </section>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{{ static('activate.js') }}" defer></script>{% endblock %}

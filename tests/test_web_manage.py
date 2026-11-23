@@ -257,7 +257,7 @@ async def test_household_users_admin_only(client, session, user):
         data={"email": "new@example.com", "display_name": "New", "role": "reader"},
         headers=headers,
     )
-    assert r.status_code == 200 and "temporary password" in r.text
+    assert r.status_code == 200 and "Activation link" in r.text
     new = await session.scalar(select(models.User).where(models.User.email == "new@example.com"))
     assert new is not None and new.role == models.UserRole.reader
     await client.post(f"/manage/users/{new.id}/role", headers=headers)

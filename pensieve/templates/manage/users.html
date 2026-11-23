@@ -10,10 +10,14 @@
 </div>
 {% if invited %}
 <div class="card section token-reveal" role="status">
+  {% if invited.activation_url %}
   <div class="card-head"><h2>Invited {{ invited.email }}</h2></div>
-  <p class="muted small">Send them the sign-in link and this temporary password, once. They can change it under Profile and password after signing in.</p>
-  <div class="field"><span class="field-label">Sign-in link</span><code class="token-plain">{{ invited.signin_url }}</code></div>
-  <div class="field"><span class="field-label">Temporary password</span><code class="token-plain">{{ invited.password }}</code></div>
+  <p class="muted small">Share this activation link with the recipient. It expires in 48 hours and can be used once.</p>
+  <div class="field"><span class="field-label">Activation link</span><code class="token-plain">{{ invited.activation_url }}</code></div>
+  {% endif %}
+  {% if invited.bundle %}
+  <p>Daily World Brief for {{ invited.email }} · {{ invited.bundle.added|length }} added, {{ invited.bundle.skipped|length }} already subscribed.</p>
+  {% endif %}
 </div>
 {% endif %}
 <form class="card section" method="post" action="/manage/users">{{ m.csrf_field(csrf_token) }}
@@ -22,8 +26,14 @@
     <div class="field grow"><label for="invite-email">Email</label><input class="input input-sm" id="invite-email" name="email" type="email" placeholder="them@example.com" required></div>
     <div class="field"><label for="invite-name">Name</label><input class="input input-sm" id="invite-name" name="display_name" placeholder="Optional"></div>
     <div class="field fixed"><label for="invite-role">Role</label><select class="input input-sm" id="invite-role" name="role"><option value="reader">Reader</option><option value="admin">Admin</option></select></div>
+    <div class="field"><label for="invite-bundle">Starter sources</label><select class="input input-sm" id="invite-bundle" name="source_bundle"><option value="">None</option><option value="world-brief">Daily World Brief</option></select></div>
     <div class="field fixed"><button class="btn btn-primary" type="submit">{{ m.icon('plus', 14) }} Invite</button></div>
   </div>
+  <details class="section">
+    <summary>Preview Daily World Brief sources</summary>
+    <ul>{% for source in bundle_sources %}<li>{{ source.title }} · {{ source.folder }}</li>{% endfor %}</ul>
+    <p class="muted small">New feeds are checked on their next poll.</p>
+  </details>
 </form>
 <div class="card table-wrap"><table class="table table--stack">
   <thead><tr><th>User</th><th>Role</th><th>AI</th><th>Joined</th><th><span class="sr-only">Actions</span></th></tr></thead>
@@ -38,7 +48,12 @@
     <td data-th="Role"><form method="post" action="/manage/users/{{ u.id }}/role" class="row">{{ m.csrf_field(csrf_token) }}<span class="chip chip-sm{% if u.role.value == 'admin' %} chip-accent{% endif %}">{{ u.role.value|capitalize }}</span>{% if u.id != user.id %}<button class="btn btn-sm" type="submit">Make {{ 'reader' if u.role.value == 'admin' else 'admin' }}</button>{% endif %}</form></td>
     <td data-th="AI"><form method="post" action="/manage/users/{{ u.id }}/ai" class="row">{{ m.csrf_field(csrf_token) }}<span class="chip chip-sm{% if u.ai_enabled %} chip-ai{% endif %}">{{ 'on' if u.ai_enabled else 'off' }}</span><button class="btn btn-sm" type="submit">{{ 'Disable' if u.ai_enabled else 'Enable' }}</button></form></td>
     <td data-th="Joined">{{ u.created_at|timeago }}</td>
-    <td class="actions">{% if u.id != user.id %}<form method="post" action="/manage/users/{{ u.id }}/delete" hx-confirm="Delete {{ u.email }} and everything they have read, starred and noted?" data-confirm-title="Delete this user?" data-confirm-label="Delete" data-confirm-danger>{{ m.csrf_field(csrf_token) }}<button class="btn btn-sm btn-danger" type="submit">{{ m.icon('trash', 14) }} Delete</button></form>{% endif %}</td>
+    <td class="actions">
+    {% if u.settings and u.settings.get('activation') %}
+    <form method="post" action="/manage/users/{{ u.id }}/activate" hx-boost="false">{{ m.csrf_field(csrf_token) }}<button class="btn btn-sm" type="submit">Renew activation link</button></form>
+    {% endif %}
+    <form method="post" action="/manage/users/{{ u.id }}/world-brief">{{ m.csrf_field(csrf_token) }}<button class="btn btn-sm" type="submit">Add World Brief sources</button></form>
+    {% if u.id != user.id %}<form method="post" action="/manage/users/{{ u.id }}/delete" hx-confirm="Delete {{ u.email }} and everything they have read, starred and noted?" data-confirm-title="Delete this user?" data-confirm-label="Delete" data-confirm-danger>{{ m.csrf_field(csrf_token) }}<button class="btn btn-sm btn-danger" type="submit">{{ m.icon('trash', 14) }} Delete</button></form>{% endif %}</td>
   </tr>
   {% endfor %}
   </tbody></table></div>
