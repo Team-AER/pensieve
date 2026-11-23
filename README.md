@@ -183,7 +183,7 @@ database and Redis ports only on loopback through `docker-compose.dev.yaml`.
 
 ## Daily World Brief
 
-Open **Insights → World Brief** to browse dated editions, listen with a local browser voice,
+Open **Insights → World Brief** to browse dated editions, listen to a chapter,
 or generate today's edition. Readers can opt in to daily generation at their digest time.
 The worker uses the configured long model and the reader's subscribed items. The paper
 and analytics digest have their own controls and history.
@@ -194,7 +194,11 @@ before invitation. After polling, the World Brief's **Source health** shows the 
 article, last successful poll and any fetch errors. Recipients set their own passwords
 with a one-use activation link that expires in 48 hours.
 
-Market observations and calendar entries come from structured inputs. A provider can
+Built-in public readings use Cboe, Taiwan Stock Exchange, EIA, FRED/Nikkei and CBUAE.
+The radar reads the Federal Reserve and NYSE schedules. Sources preserve observation
+dates, with unavailable instruments shown explicitly. An operator can provide other
+licensed market series, or aviation and company calendars, through structured inputs.
+A provider can
 serve the same format from `PENSIEVE_WORLD_BRIEF_INPUTS_URL`, with optional `{date}`
 substitution. To override it, store a dated file for one reader:
 
@@ -210,6 +214,12 @@ zone and status. Inspect the input schema with:
 ```bash
 uv run python -c 'import json; from pensieve.ai.world_brief import EditionInputs; print(json.dumps(EditionInputs.model_json_schema(), indent=2))'
 ```
+
+For server narration, set `PENSIEVE_WORLD_BRIEF_SPEECH_MODEL` to an OpenAI-compatible
+speech model served by the same self-hosted `PENSIEVE_LLM_BASE_URL`. Three Kokoro
+voices are supported. The authenticated chapter endpoint synthesizes from the edition
+and caches the MP3 in the configured archive bucket using its revision and voice.
+Installs without a gateway speech alias can use a device-local voice or the transcript.
 
 ## Architecture
 

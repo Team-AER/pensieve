@@ -20,7 +20,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; "
     "img-src * data:; "
-    "media-src *; "
+    "media-src * blob:; "
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
     "font-src 'self' https://fonts.gstatic.com data:; "
     "script-src 'self' 'unsafe-inline'; "

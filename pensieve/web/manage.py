@@ -1422,7 +1422,7 @@ def require_admin(user: User) -> None:
         raise HTTPException(status_code=403, detail="Admin only")
 
 
-async def _household_page(request: Request, session: AsyncSession, user: User, *, notice=None):
+async def _household_page(request: Request, session: AsyncSession, user: User, *, notice=None, checks=None):
     from pensieve.fetch.opml import world_brief_sources
 
     users = list(await session.scalars(select(User).order_by(User.created_at)))
@@ -1436,6 +1436,7 @@ async def _household_page(request: Request, session: AsyncSession, user: User, *
             "invited": notice,
             "error": request.query_params.get("err"),
             "bundle_sources": world_brief_sources(),
+            "bundle_checks": checks,
         },
     )
     response.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
@@ -1447,6 +1448,16 @@ async def users_page(request: Request, user: CurrentUser, session: DB):
     if user.role != UserRole.admin:
         return RedirectResponse("/", status_code=303)
     return await _household_page(request, session, user)
+
+
+@router.get("/users/world-brief/preview")
+async def preview_world_brief_sources(request: Request, user: CurrentUser, session: DB):
+    from pensieve.fetch.opml import check_world_brief_sources
+
+    require_admin(user)
+    await session.commit()
+    checks = await check_world_brief_sources()
+    return await _household_page(request, session, user, checks=checks)
 
 
 @router.post("/users")

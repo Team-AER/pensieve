@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import format_datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
 from lxml import etree
@@ -213,3 +215,48 @@ def world_brief_sources() -> list[_Outline]:
 async def provision_world_brief(session: AsyncSession, user: User) -> ImportResult:
     """Install the named bundle in the caller's transaction, without fetching or notifying."""
     return await import_opml(session, user, _BUNDLE_PATH.read_bytes(), source="world_brief", commit=False)
+
+
+def _hostname(url: str) -> str:
+    return (urlsplit(url).hostname or "").removeprefix("www.")
+
+
+async def check_world_brief_sources() -> list[dict]:
+    """Check the configured publisher and its latest feed sample without subscribing anyone."""
+    from pensieve.streams.preview import preview
+
+    slots = asyncio.Semaphore(4)
+
+    async def check(source: _Outline) -> dict:
+        async with slots:
+            try:
+                async with asyncio.timeout(12):
+                    sample = await preview(source.xml_url)
+            except TimeoutError:
+                sample = {"error": "The source did not respond in time.", "entries": []}
+
+        hostname = _hostname(source.html_url or source.xml_url)
+        mirror = _hostname(source.xml_url) == "news.google.com"
+        articles = sample.get("entries") or []
+        source_url = sample.get("feed_url", source.xml_url)
+
+        def domain_match(candidate: str) -> bool:
+            return candidate == hostname or candidate.endswith("." + hostname)
+
+        matched = domain_match(_hostname(source_url)) or any(
+            domain_match(_hostname(entry.get("url") or "")) for entry in articles
+        )
+        if mirror:
+            headline = (sample.get("title") or "").lower()
+            matched = bool(hostname and f"site:{hostname}" in headline and articles)
+        return {
+            "source": source,
+            "publisher": hostname,
+            "mirror": mirror,
+            "matched": matched,
+            "title": sample.get("title", ""),
+            "latest": articles[0] if articles else None,
+            "error": sample.get("error"),
+        }
+
+    return await asyncio.gather(*(check(source) for source in world_brief_sources()))

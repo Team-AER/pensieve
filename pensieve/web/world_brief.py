@@ -3,12 +3,15 @@
 from datetime import date, datetime
 from typing import Annotated
 from urllib.parse import urlencode
+from uuid import UUID
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import select
 
 from pensieve import queue
+from pensieve.ai import brief_audio
+from pensieve.ai.client import LLMError
 from pensieve.ai.common import ai_on
 from pensieve.ai.jobs import user_digest_time, world_brief_job_id
 from pensieve.ai.world_brief import KIND, SECTIONS, local_day
@@ -39,7 +42,8 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
     markets = []
     for quote in body.get("markets", []):
         observed = quote.get("observed_at")
-        timestamp = datetime.fromisoformat(observed).strftime("%d %b, %H:%M %z") if observed else ""
+        time_format = "%d %b %Y" if quote.get("observed_precision") == "date" else "%d %b, %H:%M %z"
+        timestamp = datetime.fromisoformat(observed).strftime(time_format) if observed else ""
         markets.append({**quote, "time_label": timestamp})
     latest_item = (
         select(Item.published_at)
@@ -51,7 +55,7 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
     sources = (
         await session.execute(
             select(Feed, latest_item)
-            .where(Feed.user_id == user.id, Feed.kind == FEED_KIND_RSS)
+            .where(Feed.user_id == user.id, Feed.kind == FEED_KIND_RSS, Feed.unfollowed_at.is_(None))
             .order_by(Feed.title, Feed.id)
         )
     ).all()
@@ -67,6 +71,7 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
         for feed, published in sources
     ]
     hour, minute = user_digest_time(user)
+    server_audio = bool(selected and get_settings().world_brief_speech_model)
     response = render(
         request,
         "world_brief.html",
@@ -79,6 +84,8 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
             "quick_read": stories[:3],
             "sections": sections,
             "markets": markets,
+            "speech_voices": brief_audio.VOICES if server_audio else {},
+            "speech_revision": brief_audio.audio_revision(selected) if server_audio else "",
             "source_health": source_health,
             "can_generate": ai_on(user),
             "scheduled": bool((user.settings or {}).get("world_brief_schedule")),
@@ -108,3 +115,29 @@ async def generate_world_brief(user: CsrfUser):
         queue.AI_WORLD_BRIEF, str(user.id), day.isoformat(), _job_id=world_brief_job_id(user.id, day)
     )
     return RedirectResponse("/insights/world-brief?queued=1", status_code=303)
+
+
+@router.post("/insights/world-brief/audio/{edition_id}")
+async def world_brief_audio(
+    user: CsrfUser,
+    session: DB,
+    edition_id: UUID,
+    chapter: Annotated[int, Form(ge=0, le=11)],
+    voice: Annotated[str, Form(max_length=24)],
+    revision: Annotated[str, Form(min_length=24, max_length=24)],
+):
+    if not get_settings().world_brief_speech_model:
+        raise HTTPException(503, "The self-hosted speech model is not configured.")
+    edition = await session.scalar(
+        select(Insight).where(Insight.id == edition_id, Insight.user_id == user.id, Insight.kind == KIND)
+    )
+    if not edition or chapter >= len(brief_audio.chapter_texts(edition)) or voice not in brief_audio.VOICES:
+        raise HTTPException(404, "Chapter not found.")
+    if revision != brief_audio.audio_revision(edition):
+        raise HTTPException(409, "This edition changed. Reload the page first.")
+    await session.commit()  # release the connection before waiting for speech synthesis
+    try:
+        audio = await brief_audio.speech(edition, chapter, voice)
+    except LLMError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "private, no-store"})

@@ -29,10 +29,27 @@
     <div class="field"><label for="invite-bundle">Starter sources</label><select class="input input-sm" id="invite-bundle" name="source_bundle"><option value="">None</option><option value="world-brief">Daily World Brief</option></select></div>
     <div class="field fixed"><button class="btn btn-primary" type="submit">{{ m.icon('plus', 14) }} Invite</button></div>
   </div>
-  <details class="section">
+  <details class="section"{% if bundle_checks %} open{% endif %}>
     <summary>Preview Daily World Brief sources</summary>
+    {% if bundle_checks %}
+    <ul>
+      {% for check in bundle_checks %}
+      <li>
+        <strong>{{ check.source.title }}</strong> · {{ check.publisher }}
+        {% if check.error %}<span class="muted">Unavailable · {{ check.error }}</span>
+        {% else %}
+          <span class="muted">{{ 'Publisher filter confirmed' if check.mirror and check.matched else 'Publisher confirmed' if check.matched else 'Publisher needs review' }}</span>
+          {% if check.title and check.title != check.source.title %}<span class="muted">· {{ check.title }}</span>{% endif %}
+          {% if check.latest %}<br><span class="muted">Latest · {{ check.latest.title }}</span>{% endif %}
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
     <ul>{% for source in bundle_sources %}<li>{{ source.title }} · {{ source.folder }}</li>{% endfor %}</ul>
-    <p class="muted small">New feeds are checked on their next poll.</p>
+    {% endif %}
+    <a class="btn btn-sm" href="/manage/users/world-brief/preview" hx-boost="false">Check sources</a>
+    <p class="muted small">New subscriptions pick up on their next poll.</p>
   </details>
 </form>
 <div class="card table-wrap"><table class="table table--stack">

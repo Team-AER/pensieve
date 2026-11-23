@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     timezone: str = "Asia/Kolkata"
     # Optional operator-provided normalised market and calendar endpoint. {date} can select an edition.
     world_brief_inputs_url: str = ""
+    world_brief_public_inputs: bool = True
+    world_brief_speech_model: str = ""
 
     # AI package (reasoning, output limits, embeddings probe, title-Jaccard clustering)
     # The LiteLLM proxy validates reasoning_effort against none/minimal/low/medium/high/xhigh/max before it

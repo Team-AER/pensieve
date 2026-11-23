@@ -99,6 +99,7 @@ class MarketObservation(InputModel):
     display_value: str = Field(max_length=32)
     direction: Literal["up", "down", "flat"] = "flat"
     observed_at: datetime
+    observed_precision: Literal["time", "date"] = "time"
     session: str = Field(min_length=1, max_length=60)
     status: MARKET_STATUS
     source: str = Field(min_length=1, max_length=120)
@@ -117,6 +118,8 @@ class RadarEvent(InputModel):
     source: str = Field(min_length=1, max_length=120)
     url: str = Field(max_length=2048)
     note: str = Field(default="", max_length=280)
+    event_key: str = Field(default="", max_length=180)
+    revision: int = Field(default=0, ge=0)
 
     _valid_url = field_validator("url")(validate_link)
     _valid_zone = field_validator("starts_at")(validate_timestamp)
@@ -177,6 +180,7 @@ async def collect_evidence(session: AsyncSession, user: User, day: date, timezon
         .where(
             Feed.user_id == user.id,
             Feed.kind == FEED_KIND_RSS,
+            Feed.unfollowed_at.is_(None),
             Item.published_at >= begin,
             Item.published_at < end,
         )
@@ -227,7 +231,11 @@ async def collect_evidence(session: AsyncSession, user: User, day: date, timezon
         if group is None:
             group = title_groups.setdefault(signature, len(groups) + len(title_groups) + 1)
         feed_host = urlsplit(feed_url).hostname
-        if feed_host == "news.google.com" or host == "news.google.com" or host == "finance.yahoo.com":
+        if (
+            feed_host == "news.google.com"
+            or host in {"news.google.com", "finance.yahoo.com"}
+            or (feed_host and feed_host.removeprefix("www.") in {"10things.news", "riorundown.substack.com"})
+        ):
             provenance = "secondary"
         elif host and host.endswith((".gov", ".gov.uk")):
             provenance = "primary"
@@ -371,8 +379,12 @@ async def compose(
         }
         for key in keys
     ]
+    events = {}
+    for event in sorted(inputs.radar, key=lambda event: event.revision):
+        identity = (event.source, event.event_key or (event.title, event.starts_at))
+        events[identity] = event
     radar = []
-    for event in sorted(inputs.radar, key=lambda event: event.starts_at):
+    for event in sorted(events.values(), key=lambda event: event.starts_at):
         local = event.starts_at.astimezone(ZoneInfo(event.timezone))
         event_day = local.date() if event.all_day else event.starts_at.astimezone(zone).date()
         if day < event_day <= day + timedelta(days=7):
@@ -402,8 +414,13 @@ async def load_inputs(session: AsyncSession, user: User, day: date, provider_url
     )
     if stored is not None:
         return EditionInputs.model_validate(stored)
+    defaults = EditionInputs()
+    if get_settings().world_brief_public_inputs:
+        from pensieve.ai.brief_providers import collect_public
+
+        defaults = await collect_public(day)
     if not provider_url:
-        return EditionInputs()
+        return defaults
     try:
         response = await fetch_http.get(
             provider_url.replace("{date}", day.isoformat()),
@@ -411,10 +428,17 @@ async def load_inputs(session: AsyncSession, user: User, day: date, provider_url
             max_bytes=256_000,
         )
         response.raise_for_status()
-        return EditionInputs.model_validate_json(response.content)
+        supplied = EditionInputs.model_validate_json(response.content)
+        return EditionInputs(
+            markets=([*defaults.markets, *supplied.markets])[-35:],
+            radar=([*defaults.radar, *supplied.radar])[-60:],
+            coverage=supplied.coverage,
+        )
     except (httpx.HTTPError, TimeoutError, ValidationError, ValueError):
         log.warning("World Brief structured inputs could not be read for %s", day)
-        return EditionInputs(coverage="Market or calendar inputs were unavailable for this edition.")
+        return defaults.model_copy(
+            update={"coverage": "The configured market and calendar provider was unavailable."}
+        )
 
 
 async def generate(
