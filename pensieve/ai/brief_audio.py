@@ -9,7 +9,7 @@ import logging
 import httpx
 
 from pensieve.ai.client import LLMError
-from pensieve.ai.world_brief import SECTIONS
+from pensieve.ai.world_brief import SECTIONS, remove_citation_markers
 from pensieve.archive.storage import get_storage
 from pensieve.config import get_settings
 from pensieve.models import Insight
@@ -21,12 +21,14 @@ VOICES = {
     "bf_emma": "Emma · UK English",
 }
 MAX_AUDIO_BYTES = 4 * 1024 * 1024
-_slots = asyncio.Semaphore(2)
+_slots = asyncio.Semaphore(1)
 
 
 def chapter_texts(edition: Insight) -> list[str]:
     return [
-        f"{story['headline'].rstrip('.!?')}. {story['summary']} Why it matters. {story['why']}"
+        remove_citation_markers(
+            f"{story['headline'].rstrip('.!?')}. {story['summary']} Why it matters. {story['why']}"
+        )
         for section in SECTIONS
         for story in edition.body.get("stories", [])
         if story["section"] == section

@@ -14,7 +14,7 @@ from pensieve.ai import brief_audio
 from pensieve.ai.client import LLMError
 from pensieve.ai.common import ai_on
 from pensieve.ai.jobs import user_digest_time, world_brief_job_id
-from pensieve.ai.world_brief import KIND, SECTIONS, local_day
+from pensieve.ai.world_brief import KIND, SECTIONS, local_day, remove_citation_markers
 from pensieve.config import get_settings
 from pensieve.models import FEED_KIND_RSS, Feed, Insight, Item
 from pensieve.web.templating import DB, CsrfUser, CurrentUser, render
@@ -32,7 +32,11 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
         if selected is None:
             raise HTTPException(status_code=404, detail="Edition not found")
     body = selected.body if selected else {}
-    stories = body.get("stories", [])
+    copy_fields = {"headline", "takeaway", "summary", "why"}
+    stories = [
+        {key: remove_citation_markers(value) if key in copy_fields else value for key, value in story.items()}
+        for story in body.get("stories", [])
+    ]
     lead = stories[0] if stories else None
     sections = [
         {"key": key, "label": title, "stories": grouped}

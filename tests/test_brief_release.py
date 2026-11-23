@@ -21,7 +21,7 @@ async def test_gateway_audio_is_owned_and_bound_to_revision(client, session, use
     day = date(2026, 11, 20)
     body = {
         "stories": [
-            {"section": "world", "headline": "One headline", "summary": "A summary.", "why": "Context."}
+            {"section": "world", "headline": "One headline", "summary": "A summary [7, 9].", "why": "Context."}
         ]
     }
     await world_brief.save_edition(session, user, day, world_brief.KIND, body)
@@ -39,6 +39,9 @@ async def test_gateway_audio_is_owned_and_bound_to_revision(client, session, use
     assert encoded.content.startswith(b"ID3") and encoded.headers["Cache-Control"] == "private, no-store"
     assert (await client.post(path, headers=headers, data=params)).content == encoded.content
     assert len(calls) == 1 and calls[0][1:] == ("af_heart", "pensieve-kokoro")
+    assert calls[0][0] == "One headline. A summary. Why it matters. Context."
+    page = await client.get("/insights/world-brief", headers=headers)
+    assert "A summary." in page.text and "[7, 9]" not in page.text
     assert (
         await client.post(path, headers=headers, data={**params, "revision": "0" * 24})
     ).status_code == 409
