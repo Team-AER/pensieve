@@ -8,8 +8,9 @@ from arq import Retry
 from sqlalchemy import delete, select
 
 from pensieve import models, queue
-from pensieve.ai import jobs
+from pensieve.ai import brief_audio, jobs, ledger
 from pensieve.ai.jobs import CRON_JOBS, FUNCTIONS
+from pensieve.archive.storage import MemoryStorage
 from pensieve.config import get_settings
 from tests.test_ai_helpers import (
     gateway,  # noqa: F401
@@ -73,6 +74,7 @@ def test_function_registry_matches_queue_contract():
         queue.AI_SUMMARIZE_ITEMS,
         queue.AI_DAILY_PAPER,
         queue.AI_WORLD_BRIEF,
+        queue.AI_EDITION_AUDIO,
         queue.AI_SUMMARY_SWEEP,
     ]
     names = {c.coroutine.__name__: c for c in CRON_JOBS}
@@ -385,7 +387,17 @@ async def test_summary_sweep_requeues_missed_stories(session, user, gateway):
     assert await jobs.ai_summary_sweep({"redis": FakeRedis()}, at=at) == 0
 
 
-async def test_daily_paper_job(session, user, gateway):
+async def test_daily_paper_job(session, user, gateway, enqueued, monkeypatch):
+    calls = []
+    storage = MemoryStorage()
+
+    async def synthesize(text, voice, model):
+        calls.append((text, voice, model))
+        return b"ID3" + b"test audio content"
+
+    monkeypatch.setattr(settings, "world_brief_speech_model", "pensieve-kokoro")
+    monkeypatch.setattr(brief_audio, "get_storage", lambda: storage)
+    monkeypatch.setattr(brief_audio, "_request_speech", synthesize)
     _feed, items = await seed(session, user, n=2)
     session.add(models.ItemAI(user_id=user.id, item_id=items[0].id, tags=["ai"], confidences={"ai": 0.9}))
     await session.commit()
@@ -395,6 +407,18 @@ async def test_daily_paper_job(session, user, gateway):
     edition = await session.scalar(select(models.Insight).where(models.Insight.kind == "paper"))
     # two unread stories both fit on the front page, so no section is left under it
     assert edition is not None and [s["key"] for s in edition.body["sections"]] == ["front-page"]
+    script = await session.scalar(select(models.Insight).where(models.Insight.kind == brief_audio.PAPER_NARRATION))
+    assert set(brief_audio.chapter_texts(script)) == {"Item 0.", "Item 1."}
+    function, args, job_id = enqueued[-1]
+    assert function == queue.AI_EDITION_AUDIO and args[:2] == (str(user.id), str(script.id))
+    await ledger.record(function, list(args), job_id)
+    queued = await ai_job(session, "edition_audio", script.id)
+    assert queued.user_id == user.id and queued.status == "queued"
+    await jobs.ai_edition_audio({"job_try": 1, "job_id": job_id}, *args)
+    assert (await ai_job(session, "edition_audio", script.id)).status == "done"
+    assert len(calls) == 2 and all(voice == "am_michael" for _, voice, _ in calls)
+    await brief_audio.speech(script, 0, "am_michael")
+    assert len(calls) == 2
 
 
 async def test_jobs_skip_when_ai_disabled(session, user, gateway):

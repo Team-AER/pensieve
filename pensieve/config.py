@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     world_brief_inputs_url: str = ""
     world_brief_public_inputs: bool = True
     world_brief_speech_model: str = ""
+    world_brief_speech_base_url: str = ""
+    world_brief_speech_api_key: str = ""
+    world_brief_speech_voices: dict[str, str] = {}
 
     # AI package (reasoning, output limits, embeddings probe, title-Jaccard clustering)
     # The LiteLLM proxy validates reasoning_effort against none/minimal/low/medium/high/xhigh/max before it

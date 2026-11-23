@@ -42,7 +42,7 @@
           <p class="wb-kicker">Lead story</p>
           <h2><a href="#lead-story" hx-boost="false">{{ lead.headline }}</a></h2>
           <p class="wb-lead-deck">{{ lead.summary }}</p>
-          <a class="btn btn-primary wb-listen" href="#brief-audio" hx-boost="false">Listen to the edition {{ m.icon('chevron-down', 14) }}</a>
+          {% include "partials/edition_listen.html" %}
         </div>
         <aside class="wb-quick" aria-labelledby="quick-read">
           <h2 id="quick-read">The day in 30 seconds</h2>
@@ -117,19 +117,7 @@
       </div>
 
       {% if sections %}
-      <section class="wb-audio" id="brief-audio" tabindex="-1" aria-labelledby="brief-audio-title">
-        <div><h2 id="brief-audio-title">Listen to the edition</h2><p data-brief-status aria-live="polite">Choose a chapter to begin.</p></div>
-        <div class="wb-player" data-brief-player{% if speech_voices %} data-speech-url="/insights/world-brief/audio/{{ edition.id }}" data-speech-revision="{{ speech_revision }}"{% endif %} hidden>
-          <div class="wb-transport" role="group" aria-label="Chapter playback">
-            <button class="btn" type="button" data-brief-prev>Previous</button>
-            <button class="btn btn-primary" type="button" data-brief-play>Play</button>
-            <button class="btn" type="button" data-brief-next>Next</button>
-          </div>
-          <div class="wb-audio-options">
-            <label>Speed <select class="input" data-brief-speed><option value="0.85">0.85×</option><option value="1" selected>1×</option><option value="1.2">1.2×</option><option value="1.5">1.5×</option></select></label>
-            <label>Voice <select class="input" data-brief-voice>{% for value, title in speech_voices.items() %}<option value="{{ value }}">{{ title }}</option>{% endfor %}</select></label>
-          </div>
-        </div>
+      <section class="wb-audio" id="brief-audio" aria-label="Transcript">
         <details class="wb-transcript">
           <summary class="btn btn-ghost">Read the transcript {{ m.icon('chevron-down', 14) }}</summary>
           <div class="wb-transcript-text wb-reveal">
@@ -182,4 +170,4 @@
   {{ shell.overlays() }}
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ static('reader.js') }}" defer></script><script src="{{ static('world-brief.js') }}" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ static('reader.js') }}" defer></script><script src="{{ static('edition-audio.js') }}" defer></script>{% endblock %}

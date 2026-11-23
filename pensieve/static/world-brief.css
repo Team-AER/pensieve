@@ -62,7 +62,6 @@
 .wb-lead h2 a { color: var(--ink); text-decoration: none; }
 .wb-lead h2 a:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: .12em; }
 .wb-lead-deck { margin: 0 0 1rem; max-inline-size: 62ch; color: var(--ink-2); }
-.wb-listen { min-block-size: 44px; font-weight: 650; }
 
 .wb-quick { background: var(--ai-soft); border-inline-start: 1px solid var(--ai-line); border-start-end-radius: inherit; border-end-end-radius: inherit; }
 .wb-quick h2 { margin: 0 0 .7rem; color: var(--ai-ink); font: 650 1.35rem/1.15 var(--font-display); }
@@ -142,13 +141,7 @@
 .wb-radar li time, .wb-radar li span { color: var(--muted); }
 .wb-radar li p { margin: .15rem 0; }
 .wb-audio { margin-top: 1.5rem; }
-.wb-audio h2 { margin: 0; font: 650 1.35rem/1.15 var(--font-display); }
 .wb-audio p { margin: .3rem 0 .65rem; }
-.wb-player:not([hidden]) { display: flex; flex-wrap: wrap; gap: .65rem 1rem; margin-bottom: .55rem; }
-.wb-transport, .wb-audio-options { display: flex; align-items: end; gap: .5rem; min-inline-size: 0; }
-.wb-audio-options label { display: grid; min-inline-size: 0; gap: .15rem; font-size: var(--text-md); }
-.wb-audio-options select { inline-size: 100%; min-inline-size: 0; max-inline-size: 18rem; }
-.wb-transport .btn, .wb-audio-options select, .wb-transcript > summary { min-block-size: 44px; }
 .wb-transcript-text > div { margin-top: .75rem; }
 .wb-coverage { margin-top: .85rem; max-inline-size: 75ch; color: var(--muted); }
 .wb-coverage + .wb-coverage { margin-top: .25rem; }
@@ -193,10 +186,6 @@
   .wb-quote-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wb-quote { padding: .65rem .7rem; }
   .wb-source-health > summary { display: list-item; align-content: center; min-block-size: 44px; }
-  .wb-player:not([hidden]) { display: grid; }
-  .wb-transport { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .wb-transport .btn { min-inline-size: 0; padding-inline: .35rem; }
-  .wb-audio-options { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
   .wb-edition-actions button { min-block-size: 44px; }
 }
 

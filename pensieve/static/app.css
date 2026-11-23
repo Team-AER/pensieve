@@ -186,6 +186,8 @@
   .btn-icon.btn-sm { width: 28px; }
   .btn-icon.btn-lg { width: 50px; }
   .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .edition-listen { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block-start: .65rem; }
+  .edition-listen [data-listen] { min-block-size: 44px; }
   .btn-primary:hover { background: var(--accent-ink); border-color: var(--accent-ink); color: var(--on-accent); }
   .btn-primary:active { background: var(--accent-ink); }
   .btn-accent { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }

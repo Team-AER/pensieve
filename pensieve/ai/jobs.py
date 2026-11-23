@@ -23,7 +23,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pensieve import models, queue
-from pensieve.ai import categorize, cluster, embeddings, insights, ledger, memory, paper, world_brief
+from pensieve.ai import (
+    brief_audio,
+    categorize,
+    cluster,
+    embeddings,
+    insights,
+    ledger,
+    memory,
+    paper,
+    world_brief,
+)
 from pensieve.ai.client import LLMClient, LLMError
 from pensieve.ai.common import ai_on, user_feed_ids, utcnow
 from pensieve.ai.ledger import JOB_NS
@@ -501,7 +511,12 @@ async def ai_daily_paper(ctx: dict, user_id: str, day: str | None = None) -> Non
         if user is None or not ai_on(user, "paper"):
             return "paper disabled"
         row = await paper.daily_paper(session, user, target_day)
-        return f"edition {row.id}: {row.body.get('story_count', 0)} stories"
+        note = f"edition {row.id}: {row.body.get('story_count', 0)} stories"
+        script = await brief_audio.paper_script(session, row)
+        await session.commit()
+        if script is not None:
+            await _queue_edition_audio(ctx, script)
+        return note
 
     await _guarded(ctx, "paper", uid, uid, work)
 
@@ -515,6 +530,14 @@ async def ai_world_brief(ctx: dict, user_id: str, day: str) -> None:
         if user is None or not ai_on(user):
             return "AI disabled"
         body = await world_brief.generate(session, user, client, target_day)
+        edition = await session.scalar(select(models.Insight).where(
+            models.Insight.user_id == uid,
+            models.Insight.kind == world_brief.KIND,
+            models.Insight.period == target_day.isoformat(),
+        ))
+        await session.commit()
+        if edition is not None:
+            await _queue_edition_audio(ctx, edition)
         return f"{target_day.isoformat()}: {len(body['stories'])} sourced stories"
 
     await _guarded(ctx, world_brief.KIND, uid, uid, work)
@@ -522,6 +545,39 @@ async def ai_world_brief(ctx: dict, user_id: str, day: str) -> None:
 
 def world_brief_job_id(user_id: uuid.UUID | str, day: date) -> str:
     return queue.job_id_for(queue.AI_WORLD_BRIEF, f"{user_id}:{day.isoformat()}")
+
+
+async def _queue_edition_audio(ctx: dict, edition: models.Insight) -> None:
+    if not get_settings().world_brief_speech_model or not brief_audio.chapter_texts(edition):
+        return
+    revision = brief_audio.audio_revision(edition)
+    await _enqueue(
+        ctx, queue.AI_EDITION_AUDIO, str(edition.user_id), str(edition.id), revision,
+        job_id=queue.job_id_for(queue.AI_EDITION_AUDIO, f"{edition.id}:{revision}"),
+    )
+
+
+async def ai_edition_audio(ctx: dict, user_id: str, edition_id: str, revision: str) -> None:
+    eid, uid = uuid.UUID(edition_id), uuid.UUID(user_id)
+
+    async def work(session: AsyncSession, _client: LLMClient) -> str:
+        edition = await session.get(models.Insight, eid)
+        user = await _load_user(session, uid)
+        if (
+            user is None or not ai_on(user) or edition is None or edition.user_id != uid
+            or edition.kind not in {world_brief.KIND, brief_audio.PAPER_NARRATION}
+            or brief_audio.audio_revision(edition) != revision
+            or not get_settings().world_brief_speech_model
+        ):
+            return "Edition unavailable or replaced"
+        voice = brief_audio.preferred_voice(user)
+        count = len(brief_audio.chapter_texts(edition))
+        await session.commit()
+        for chapter in range(count):
+            await brief_audio.speech(edition, chapter, voice, persist=True)
+        return f"{count} narrated chapters"
+
+    await _guarded(ctx, "edition_audio", eid, uid, work)
 
 
 async def ai_summarize_item(ctx: dict, user_id: str, item_id: str, hint: str = "") -> None:
@@ -734,6 +790,7 @@ FUNCTIONS: list = [
     ai_summarize_items,
     ai_daily_paper,
     ai_world_brief,
+    ai_edition_audio,
     ai_summary_sweep,
 ]
 CRON_JOBS: list = _cron_jobs()

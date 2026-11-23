@@ -90,7 +90,8 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
             "quick_read": stories[:3],
             "sections": sections,
             "markets": markets,
-            "speech_voices": brief_audio.VOICES if server_audio else {},
+            "audio_edition": selected if server_audio else None,
+            "audio_chapters": len(brief_audio.chapter_texts(selected)) if server_audio else 0,
             "speech_revision": brief_audio.audio_revision(selected) if server_audio else "",
             "source_health": source_health,
             "can_generate": ai_on(user),
@@ -124,20 +125,26 @@ async def generate_world_brief(user: CsrfUser):
 
 
 @router.post("/insights/world-brief/audio/{edition_id}")
+@router.post("/insights/audio/{edition_id}")
 async def world_brief_audio(
     user: CsrfUser,
     session: DB,
     edition_id: UUID,
     chapter: Annotated[int, Form(ge=0, le=11)],
-    voice: Annotated[str, Form(max_length=24)],
     revision: Annotated[str, Form(min_length=24, max_length=24)],
+    voice: Annotated[str | None, Form(max_length=24)] = None,
 ):
     if not get_settings().world_brief_speech_model:
         raise HTTPException(503, "The self-hosted speech model is not configured.")
     edition = await session.scalar(
-        select(Insight).where(Insight.id == edition_id, Insight.user_id == user.id, Insight.kind == KIND)
+        select(Insight).where(
+            Insight.id == edition_id, Insight.user_id == user.id,
+            Insight.kind.in_((KIND, brief_audio.PAPER_NARRATION)),
+        )
     )
-    if not edition or chapter >= len(brief_audio.chapter_texts(edition)) or voice not in brief_audio.VOICES:
+    if voice is None:
+        voice = brief_audio.preferred_voice(user)
+    if not edition or chapter >= len(brief_audio.chapter_texts(edition)) or voice not in brief_audio.voices():
         raise HTTPException(404, "Chapter not found.")
     if revision != brief_audio.audio_revision(edition):
         raise HTTPException(409, "This edition changed. Reload the page first.")

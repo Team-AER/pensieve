@@ -16,7 +16,7 @@ from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pensieve import invitation, subscriptions
-from pensieve.ai import ledger
+from pensieve.ai import brief_audio, ledger
 from pensieve.ai import retry as ai_retry
 from pensieve.auth import (
     generate_api_token,
@@ -1285,7 +1285,11 @@ async def export_json(user: CurrentUser, session: DB):
 
 @router.get("/account")
 async def account_page(request: Request, user: CurrentUser):
-    return page(request, user, "account", "manage/account.html", {"error": request.query_params.get("err")})
+    return page(request, user, "account", "manage/account.html", {
+        "error": request.query_params.get("err"),
+        "narration_voices": brief_audio.voices() if get_settings().world_brief_speech_model else {},
+        "narration_voice": brief_audio.preferred_voice(user),
+    })
 
 
 @router.post("/account/profile")
@@ -1302,6 +1306,9 @@ async def save_account(
     form = await request.form()
     settings = dict(db_user.settings or {})
     settings["theme"] = theme if theme in THEMES else "auto"
+    voice = form.get("narration_voice")
+    if isinstance(voice, str) and voice in brief_audio.voices():
+        settings["narration_voice"] = voice
     for key, (choices, default) in READING_PREFS.items():
         value = str(form.get(key) or settings.get(key) or default)
         settings[key] = value if value in choices else default

@@ -32,16 +32,23 @@ async def test_gateway_audio_is_owned_and_bound_to_revision(client, session, use
 
     edition = await session.scalar(select(Insight).where(Insight.user_id == user.id))
     path = f"/insights/world-brief/audio/{edition.id}"
-    params = {"revision": brief_audio.audio_revision(edition), "chapter": "0", "voice": "af_heart"}
+    params = {"revision": brief_audio.audio_revision(edition), "chapter": "0"}
     headers = await login(client, user)
     encoded = await client.post(path, headers=headers, data=params)
     assert encoded.status_code == 200 and encoded.headers["Content-Type"] == "audio/mpeg"
     assert encoded.content.startswith(b"ID3") and encoded.headers["Cache-Control"] == "private, no-store"
     assert (await client.post(path, headers=headers, data=params)).content == encoded.content
-    assert len(calls) == 1 and calls[0][1:] == ("af_heart", "pensieve-kokoro")
+    assert len(calls) == 1 and calls[0][1:] == ("am_michael", "pensieve-kokoro")
     assert calls[0][0] == "A summary. Why it matters. Context."
     page = await client.get("/insights/world-brief", headers=headers)
     assert "A summary." in page.text and "[7, 9]" not in page.text
+    assert "data-listen>Listen" in page.text and "narration_voice" not in page.text
+    preferences = await client.get("/manage/account")
+    assert 'value="am_michael" selected' in preferences.text
+    saved = await client.post("/manage/account/profile", headers=headers, data={"narration_voice": "bf_emma"})
+    assert saved.status_code == 303
+    assert (await client.post(path, headers=headers, data=params)).status_code == 200
+    assert calls[-1][1:] == ("bf_emma", "pensieve-kokoro")
     assert (
         await client.post(path, headers=headers, data={**params, "revision": "0" * 24})
     ).status_code == 409

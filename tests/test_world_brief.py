@@ -39,6 +39,7 @@ async def test_edition_uses_owned_evidence_and_keeps_market_and_calendar_inputs(
                         "takeaway": "A discovery",
                         "summary": "The source reports a discovery.",
                         "why": "Research has a new result.",
+                        "narration": "A published study reports a discovery. It gives researchers a new result to test.",
                         "evidence": [1],
                     },
                     {
@@ -47,6 +48,7 @@ async def test_edition_uses_owned_evidence_and_keeps_market_and_calendar_inputs(
                         "takeaway": "Unsupported",
                         "summary": "Unsupported.",
                         "why": "Unsupported.",
+                        "narration": "An unsupported claim.",
                         "evidence": [12],
                     },
                 ]
@@ -87,6 +89,7 @@ async def test_edition_uses_owned_evidence_and_keeps_market_and_calendar_inputs(
     await login(client, user)
     response = await client.get("/insights/world-brief?edition=2026-11-20")
     assert response.status_code == 200 and "Source-backed discovery" in response.text
+    assert "A published study reports a discovery." in response.text
     assert "Sources disagree" in response.text and "Invented citation" not in response.text
     await login(client, other)
     response = await client.get("/insights/world-brief?edition=2026-11-20")

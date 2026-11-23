@@ -150,6 +150,7 @@ class StoryCopy(InputModel):
     takeaway: str = Field(min_length=1, max_length=180)
     summary: str = Field(min_length=1, max_length=700)
     why: str = Field(min_length=1, max_length=300)
+    narration: str = Field(min_length=1, max_length=365)
     evidence: list[int] = Field(min_length=1, max_length=4)
 
 
@@ -307,7 +308,11 @@ async def compose(
             "Cover the world, markets, technology, built environment and energy, and standout science "
             "when the sources support them. Omit uncovered sections. Avoid generic advice. Explain why each "
             "story matters to the reader, using the reader interests without quoting private profile details. "
-            "Separate implications from facts. Use a short sentence for the takeaway.",
+            "Separate implications from facts. Use a short sentence for the takeaway. Write narration as "
+            "two or three complete spoken sentences per story, at most 365 characters. Summarize the news "
+            "and why it matters. Use natural pauses, spell out ambiguous abbreviations, and omit "
+            "source IDs and the reader's name. "
+            "Narration must use the same cited facts and qualify uncertainty.",
             prompt,
             EditionCopy.model_json_schema(),
             max_tokens=4500,

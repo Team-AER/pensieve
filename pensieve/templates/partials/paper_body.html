@@ -30,6 +30,7 @@
       {% if missing_summaries and summaries_on %} · <form class="inline" method="post" action="/insights/paper/{{ edition.id }}/summaries" hx-boost="false">{{ m.csrf_field(csrf_token) }}<button class="btn-link" type="submit" title="Queue the eager summaries again for every story that has none">{{ missing_summaries }} without a summary · write them now</button></form>{% endif %}
     </div>
     {% if body.lede %}<p class="insight-summary">{{ body.lede }}</p>{% endif %}
+    {% include "partials/edition_listen.html" %}
   </div>
   <div class="insight-actions">
     {% include "partials/paper_switch.html" %}

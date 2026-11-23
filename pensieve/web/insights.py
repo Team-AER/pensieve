@@ -14,10 +14,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pensieve import queue
+from pensieve.ai import brief_audio, paper
 from pensieve.ai import insights as ai_insights
-from pensieve.ai import paper
 from pensieve.ai.common import ai_on
 from pensieve.ai.memory import record_correction
+from pensieve.config import get_settings
 from pensieve.models import AIJob, Feed, Folder, Insight, Item, ItemAI, Tag, User
 from pensieve.web.chat import chatted_items
 from pensieve.web.queries import parse_uuid, set_read, user_owns_items, with_copies
@@ -211,6 +212,11 @@ async def _paper_ctx(
         await session.scalars(select(Folder.name).where(Folder.user_id == user.id).order_by(Folder.name))
     )
     present = [s["key"] for s in body.get("sections") or []]
+    script = None
+    if edition is not None and get_settings().world_brief_speech_model:
+        script = await session.scalar(select(Insight).where(
+            Insight.user_id == user.id, Insight.period == edition.period, Insight.kind == brief_audio.PAPER_NARRATION,
+        ))
     return {
         "edition": edition,
         "kind": "paper",
@@ -235,6 +241,9 @@ async def _paper_ctx(
         "queued": request.query_params.get("queued") == "1",
         "saved": request.query_params.get("saved") == "1",
         "summaries_queued": request.query_params.get("summaries") or "",
+        "audio_edition": script,
+        "audio_chapters": len(brief_audio.chapter_texts(script)) if script else 0,
+        "speech_revision": brief_audio.audio_revision(script) if script else "",
     }
 
 

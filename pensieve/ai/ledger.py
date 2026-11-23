@@ -38,6 +38,7 @@ KINDS: dict[str, str] = {
     queue.AI_REFRESH_PROFILE: "profile",
     queue.AI_DAILY_PAPER: "paper",
     queue.AI_WORLD_BRIEF: "world_brief",
+    queue.AI_EDITION_AUDIO: "edition_audio",
     queue.AI_SUMMARIZE_ITEMS: "summarize_items",
     queue.AI_SUMMARIZE_ITEM: "summarize",
 }
@@ -62,7 +63,7 @@ async def _describe(session, function: str, args: list) -> tuple[str, uuid.UUID 
     user_id = _uuid(args[0])
     if kind == "summarize_items":
         return kind, _uuid(args[1][0]) if args[1] else None, user_id
-    if kind == "summarize":
+    if kind in ("summarize", "edition_audio"):
         return kind, _uuid(args[1]), user_id
     return kind, user_id, user_id
 
