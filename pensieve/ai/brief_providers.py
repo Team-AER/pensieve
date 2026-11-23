@@ -218,7 +218,7 @@ def fed_radar(data: bytes, month: date, url: str) -> list[RadarEvent]:
         parts = row.xpath("./div")
         if len(parts) != 3:
             continue
-        timing, body, date_part = (" ".join(part.text_content().split()) for part in parts)
+        timing, body, date_part = (" ".join(" ".join(part.itertext()).split()) for part in parts)
         descriptions = [" ".join(p.text_content().split()) for p in parts[1].xpath("./p")]
         title = next((p for p in descriptions if p), body)
         if not title or not re.fullmatch(r"\d{1,2}(?:\s*,\s*\d{1,2})*", date_part):
