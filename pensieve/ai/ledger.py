@@ -2,8 +2,8 @@
 
 arq keeps a job only in Redis and, by default, drops one that has not started within a day, which a deep backlog on
 a slow local model reaches. Here the row is the record and Redis only carries it: jobs go to arq with ``NO_EXPIRY``,
-``requeue_lost`` re-sends queued rows whose arq job is gone, and ``adopt`` gives a row (and the same long expiry) to
-jobs already in Redis that were queued before the ledger existed or by a path that bypassed it.
+``requeue_lost`` re-sends queued rows and interrupted narration whose arq job is gone. ``adopt`` gives a row
+(and the same long expiry) to jobs already in Redis that were queued before the ledger existed or bypassed it.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import Any
 
 from arq.constants import in_progress_key_prefix, job_key_prefix
 from arq.jobs import deserialize_job
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from pensieve import models, queue
 from pensieve.ai.common import utcnow
@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 JOB_NS = uuid.UUID("6f0c2a1e-6b0a-4b7e-9a51-1c1a9d3f0a11")
 NO_EXPIRY = timedelta(days=365)
 LOST_GRACE = timedelta(minutes=5)
-"""A queued row younger than this is not checked against Redis (its enqueue may still be on the way)."""
+"""Allow time for enqueue or worker state to settle before checking the ledger against Redis."""
 
 # arq function -> the ai_jobs kind its mirror row carries (see each job's ``_guarded`` call)
 KINDS: dict[str, str] = {
@@ -107,15 +107,20 @@ async def enqueue(function: str, *args: Any, job_id: str | None = None, redis=No
 
 
 async def requeue_lost(redis) -> int:
-    """Send again every queued ledger row whose arq job is gone. Returns how many were sent."""
+    """Recover lost waiting jobs and narration interrupted before its clips were ready."""
     cutoff = utcnow() - LOST_GRACE
+    waiting = and_(models.AIJob.status == "queued", models.AIJob.run_after < cutoff)
+    interrupted_audio = and_(
+        models.AIJob.function == queue.AI_EDITION_AUDIO,
+        models.AIJob.status == "running",
+        models.AIJob.started_at < cutoff,
+    )
     async with session_scope() as session:
         rows = (
             await session.scalars(
                 select(models.AIJob).where(
-                    models.AIJob.status == "queued",
                     models.AIJob.function.is_not(None),
-                    models.AIJob.run_after < cutoff,
+                    or_(waiting, interrupted_audio),
                 )
             )
         ).all()
@@ -127,7 +132,7 @@ async def requeue_lost(redis) -> int:
         if await _send(redis, function, args, job_id) is not None:
             sent += 1
     if sent:
-        log.warning("ledger: re-sent %d queued AI jobs arq had lost", sent)
+        log.warning("ledger: re-sent %d AI jobs arq had lost", sent)
     return sent
 
 

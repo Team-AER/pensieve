@@ -805,7 +805,7 @@ async def ai_dispatch_weekly(ctx: dict) -> int:
 
 
 async def ai_requeue_lost(ctx: dict) -> int:
-    """Cron: send again every queued AI job arq lost (a Redis flush, an expired payload); the ledger row stays."""
+    """Cron: recover lost ledger jobs and check whether current editions need audio."""
     count = await ledger.requeue_lost(ctx["redis"])
     await queue_latest_edition_audio(ctx)
     return count

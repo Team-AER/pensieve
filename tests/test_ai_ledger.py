@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from arq.constants import job_key_prefix
+from arq.constants import in_progress_key_prefix, job_key_prefix
 from arq.jobs import serialize_job
 from sqlalchemy import select
 
@@ -18,6 +18,7 @@ class FakeRedis:
 
     def __init__(self):
         self.jobs: dict[str, bytes] = {}
+        self.in_progress: set[str] = set()
         self.sent: list[tuple] = []
         self.ttl_ms: dict[str, int] = {}
         self.enqueued_at = datetime(2026, 9, 1, 8, 0, tzinfo=UTC)
@@ -30,7 +31,10 @@ class FakeRedis:
         return object()
 
     async def exists(self, *keys):
-        return sum(k.removeprefix(job_key_prefix) in self.jobs for k in keys)
+        return sum(
+            k.removeprefix(job_key_prefix) in self.jobs or k.removeprefix(in_progress_key_prefix) in self.in_progress
+            for k in keys
+        )
 
     async def zrange(self, name, start, end):
         return [j.encode() for j in self.jobs]
@@ -96,6 +100,26 @@ async def test_requeue_lost_resends_only_rows_arq_no_longer_holds(session, user)
     # A long wait is normal for a deep backlog: reconcile must not call a ledger row lost.
     assert await ai_retry.reconcile(session, user.id) == 0
     assert {r.status for r in await rows(session)} == {"queued"}
+
+
+async def test_requeue_lost_resumes_interrupted_edition_audio(session, user):
+    redis = FakeRedis()
+    args = (str(user.id), str(user.id), "revision", "am_michael")
+    for job_id in ("audio:interrupted", "audio:active", "audio:recent"):
+        await ledger.enqueue(queue.AI_EDITION_AUDIO, *args, job_id=job_id, redis=redis)
+    for row in await rows(session):
+        row.status = "running"
+        row.started_at = utcnow()
+        if row.job_id != "audio:recent":
+            row.started_at -= timedelta(minutes=10)
+    await session.commit()
+    redis.jobs.clear()
+    redis.sent.clear()
+    redis.in_progress.add("audio:active")
+
+    assert await ledger.requeue_lost(redis) == 1
+    assert [(sent[2], sent[1]) for sent in redis.sent] == [("audio:interrupted", args)]
+    assert await ledger.requeue_lost(redis) == 0
 
 
 async def test_adopt_gives_redis_jobs_rows_and_the_long_expiry(session, user):
