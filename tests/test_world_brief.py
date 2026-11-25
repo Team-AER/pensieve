@@ -20,13 +20,18 @@ async def test_edition_uses_owned_evidence_and_keeps_market_and_calendar_inputs(
             hash=key,
             title=key,
             content_text=content,
+            reader_html=reader_html,
             published_at=published,
             url=f"https://{key}.example/story",
         )
-        for feed, key, content in (
-            (own_feed, "Science", "A published study reports a discovery. Researchers have a result to test."),
-            (own_feed, "Offering", "Earlier investors placed bets before the IPO. Trading began on November 19."),
-            (other_feed, "OtherAccount", "OtherAccount"),
+        for feed, key, content, reader_html in (
+            (own_feed, "Science", "A published study reports a discovery. Researchers have a result to test.", None),
+            (
+                own_feed, "Offering", "Earlier investors placed bets before the IPO.",
+                "<p>" + "Earlier investors placed bets before the IPO. " * 24 + "</p>"
+                "<p>Trading began on November 19.</p>",
+            ),
+            (other_feed, "OtherAccount", "OtherAccount", None),
         )
     )
     await session.commit()
@@ -37,10 +42,10 @@ async def test_edition_uses_owned_evidence_and_keeps_market_and_calendar_inputs(
         async def chat_json(self, _model, _system, prompt, _schema, *, workflow, **_kwargs):
             assert "Science" in prompt and "OtherAccount" not in prompt
             data = json.loads(prompt)
+            assert "Trading began on November 19." in prompt
             if workflow == "world_brief_review":
                 assert data["drafts"][0]["narration"] == "A published study reports a discovery."
                 assert "why" not in data["drafts"][0]
-                assert "Trading began on November 19." in prompt
                 return {"stories": [{"story": 2, "supported": False}, {"story": 1, "supported": True}]}
             evidence_id = {source["title"]: source["id"] for source in data["sources"]}
             return {

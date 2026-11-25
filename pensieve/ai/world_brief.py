@@ -23,6 +23,7 @@ from pensieve.ai.common import ai_on
 from pensieve.ai.memory import profile_text
 from pensieve.config import get_settings
 from pensieve.fetch import http as fetch_http
+from pensieve.fetch.parse import html_to_text
 from pensieve.models import FEED_KIND_RSS, Cluster, ClusterItem, Feed, Insight, Item, User
 
 log = logging.getLogger(__name__)
@@ -54,6 +55,7 @@ MARKETS = {
 }
 MAX_SOURCES = 36
 MAX_EXCERPT_CHARS = 2500
+MAX_READER_HTML_CHARS = 20_000
 
 
 def remove_citation_markers(text: str) -> str:
@@ -184,10 +186,13 @@ async def collect_evidence(session: AsyncSession, user: User, day: date, timezon
     begin, end = published_window(day, timezone)
     ranked = (
         select(
-            Item,
-            func.substr(
-                func.coalesce(func.nullif(Item.archive_text, ""), Item.content_text), 1, MAX_EXCERPT_CHARS
-            ).label("evidence_excerpt"),
+            Item.id,
+            Item.title,
+            Item.url,
+            Item.published_at,
+            func.substr(Item.content_text, 1, MAX_EXCERPT_CHARS).label("feed_excerpt"),
+            func.substr(Item.archive_text, 1, MAX_EXCERPT_CHARS).label("archive_excerpt"),
+            func.substr(Item.reader_html, 1, MAX_READER_HTML_CHARS).label("reader_excerpt"),
             Feed.title.label("publisher"),
             Feed.url.label("feed_url"),
             # Give smaller publishers a chance before choosing the most recent items overall.
@@ -214,7 +219,9 @@ async def collect_evidence(session: AsyncSession, user: User, day: date, timezon
                 ranked.c.publisher,
                 ranked.c.feed_url,
                 ranked.c.url,
-                ranked.c.evidence_excerpt,
+                ranked.c.feed_excerpt,
+                ranked.c.archive_excerpt,
+                ranked.c.reader_excerpt,
                 ranked.c.published_at,
             )
             .where(ranked.c.feed_rank <= 5)
@@ -241,16 +248,17 @@ async def collect_evidence(session: AsyncSession, user: User, day: date, timezon
     seen: set[str] = set()
     title_groups: dict[str, int] = {}
     evidence: list[Evidence] = []
-    for item_id, title, publisher, feed_url, url, excerpt, published in rows:
+    for row in rows:
+        title, url = row.title, row.url
         signature = re.sub(r"\W+", " ", title.casefold()).strip()
         if not signature or url in seen or not public_link(url):
             continue
         seen.add(url)
         host = urlsplit(url).hostname
-        group = groups.get(cluster_by_item.get(item_id))
+        group = groups.get(cluster_by_item.get(row.id))
         if group is None:
             group = title_groups.setdefault(signature, len(groups) + len(title_groups) + 1)
-        feed_host = urlsplit(feed_url).hostname
+        feed_host = urlsplit(row.feed_url).hostname
         if (
             feed_host == "news.google.com"
             or host in {"news.google.com", "finance.yahoo.com"}
@@ -261,13 +269,14 @@ async def collect_evidence(session: AsyncSession, user: User, day: date, timezon
             provenance = "primary"
         else:
             provenance = "reporting"
+        excerpt = max(row.archive_excerpt or "", row.feed_excerpt, html_to_text(row.reader_excerpt), key=len)
         evidence.append(
             Evidence(
                 title=title,
-                publisher=(publisher or host or "Source")[:200],
+                publisher=(row.publisher or host or "Source")[:200],
                 url=url,
-                excerpt=excerpt,
-                published_at=published,
+                excerpt=excerpt[:MAX_EXCERPT_CHARS],
+                published_at=row.published_at,
                 provenance=provenance,
                 story_group=group,
             )
