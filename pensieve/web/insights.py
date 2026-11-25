@@ -217,6 +217,9 @@ async def _paper_ctx(
         script = await session.scalar(select(Insight).where(
             Insight.user_id == user.id, Insight.period == edition.period, Insight.kind == brief_audio.PAPER_NARRATION,
         ))
+    voice = brief_audio.preferred_voice(user)
+    if script is not None and not await brief_audio.is_ready(script, voice):
+        script = None
     return {
         "edition": edition,
         "kind": "paper",
@@ -243,6 +246,7 @@ async def _paper_ctx(
         "summaries_queued": request.query_params.get("summaries") or "",
         "audio_edition": script,
         "audio_chapters": len(brief_audio.chapter_texts(script)) if script else 0,
+        "audio_voice": voice,
         "speech_revision": brief_audio.audio_revision(script) if script else "",
     }
 

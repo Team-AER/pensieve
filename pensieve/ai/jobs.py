@@ -19,8 +19,9 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from arq import Retry, cron
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from pensieve import models, queue
 from pensieve.ai import (
@@ -58,6 +59,7 @@ STATUS_PARTIAL = "partial"
 STATUS_FAILED = "failed"
 SWEEP_MINUTES = {5, 35}
 REQUEUE_MINUTES = set(range(2, 60, 5))  # ledger check, off the :00/:05 minutes the other crons use
+AUDIO_RETRY_DELAY = timedelta(minutes=30)
 SWEEP_GRACE = timedelta(minutes=20)
 """The sweep leaves items younger than this alone: their eager summary job is most likely still queued."""
 SWEEP_MAX_ITEMS = 200
@@ -515,7 +517,7 @@ async def ai_daily_paper(ctx: dict, user_id: str, day: str | None = None) -> Non
         script = await brief_audio.paper_script(session, row)
         await session.commit()
         if script is not None:
-            await _queue_edition_audio(ctx, script)
+            await _queue_edition_audio(ctx, script, brief_audio.preferred_voice(user))
         return note
 
     await _guarded(ctx, "paper", uid, uid, work)
@@ -537,7 +539,7 @@ async def ai_world_brief(ctx: dict, user_id: str, day: str) -> None:
         ))
         await session.commit()
         if edition is not None:
-            await _queue_edition_audio(ctx, edition)
+            await _queue_edition_audio(ctx, edition, brief_audio.preferred_voice(user))
         return f"{target_day.isoformat()}: {len(body['stories'])} sourced stories"
 
     await _guarded(ctx, world_brief.KIND, uid, uid, work)
@@ -547,17 +549,56 @@ def world_brief_job_id(user_id: uuid.UUID | str, day: date) -> str:
     return queue.job_id_for(queue.AI_WORLD_BRIEF, f"{user_id}:{day.isoformat()}")
 
 
-async def _queue_edition_audio(ctx: dict, edition: models.Insight) -> None:
-    if not get_settings().world_brief_speech_model or not brief_audio.chapter_texts(edition):
+async def _queue_edition_audio(ctx: dict, edition: models.Insight, voice: str) -> None:
+    model = get_settings().world_brief_speech_model
+    if not model or not brief_audio.chapter_texts(edition) or await brief_audio.is_ready(edition, voice):
         return
     revision = brief_audio.audio_revision(edition)
+    variant = brief_audio.audio_variant(model, voice)
+    job_id = queue.job_id_for(queue.AI_EDITION_AUDIO, f"{edition.id}:{revision}:{variant}")
+    async with session_scope() as session:
+        existing = await session.get(models.AIJob, ledger.row_id_for(job_id))
+        if existing is not None:
+            if existing.status in {"queued", "running"}:
+                return
+            delay = AUDIO_RETRY_DELAY if existing.status == STATUS_FAILED else timedelta(minutes=2)
+            if existing.finished_at and existing.finished_at > utcnow() - delay:
+                return
     await _enqueue(
-        ctx, queue.AI_EDITION_AUDIO, str(edition.user_id), str(edition.id), revision,
-        job_id=queue.job_id_for(queue.AI_EDITION_AUDIO, f"{edition.id}:{revision}"),
+        ctx, queue.AI_EDITION_AUDIO, str(edition.user_id), str(edition.id), revision, voice, job_id=job_id,
     )
 
 
-async def ai_edition_audio(ctx: dict, user_id: str, edition_id: str, revision: str) -> None:
+async def queue_latest_edition_audio(ctx: dict, user_id: uuid.UUID | None = None) -> None:
+    """Prepare current editions after a voice change and recover missing audio in the worker."""
+    if not get_settings().world_brief_speech_model:
+        return
+    table = models.Insight
+    newer = aliased(table)
+    latest = select(func.max(newer.period)).where(
+        newer.user_id == table.user_id, newer.kind == table.kind,
+    ).scalar_subquery()
+    query = (
+        select(table, models.User)
+        .join(models.User, models.User.id == table.user_id)
+        .where(
+            table.kind.in_((world_brief.KIND, brief_audio.PAPER_NARRATION)),
+            models.User.ai_enabled.is_(True),
+            table.period == latest,
+        )
+    )
+    if user_id is not None:
+        query = query.where(table.user_id == user_id)
+    async with session_scope() as session:
+        editions = (await session.execute(query)).all()
+    for edition, user in editions:
+        if ai_on(user):
+            await _queue_edition_audio(ctx, edition, brief_audio.preferred_voice(user))
+
+
+async def ai_edition_audio(
+    ctx: dict, user_id: str, edition_id: str, revision: str, voice: str | None = None
+) -> None:
     eid, uid = uuid.UUID(edition_id), uuid.UUID(user_id)
 
     async def work(session: AsyncSession, _client: LLMClient) -> str:
@@ -570,11 +611,11 @@ async def ai_edition_audio(ctx: dict, user_id: str, edition_id: str, revision: s
             or not get_settings().world_brief_speech_model
         ):
             return "Edition unavailable or replaced"
-        voice = brief_audio.preferred_voice(user)
-        count = len(brief_audio.chapter_texts(edition))
+        selected_voice = voice or brief_audio.preferred_voice(user)
+        if selected_voice not in brief_audio.voices():
+            return "Voice unavailable"
         await session.commit()
-        for chapter in range(count):
-            await brief_audio.speech(edition, chapter, voice, persist=True)
+        count = await brief_audio.prepare(edition, selected_voice)
         return f"{count} narrated chapters"
 
     await _guarded(ctx, "edition_audio", eid, uid, work)
@@ -765,7 +806,9 @@ async def ai_dispatch_weekly(ctx: dict) -> int:
 
 async def ai_requeue_lost(ctx: dict) -> int:
     """Cron: send again every queued AI job arq lost (a Redis flush, an expired payload); the ledger row stays."""
-    return await ledger.requeue_lost(ctx["redis"])
+    count = await ledger.requeue_lost(ctx["redis"])
+    await queue_latest_edition_audio(ctx)
+    return count
 
 
 def _cron_jobs() -> list:

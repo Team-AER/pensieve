@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, date, datetime
 
 from pensieve import models
@@ -18,29 +19,47 @@ async def test_edition_uses_owned_evidence_and_keeps_market_and_calendar_inputs(
             guid=key,
             hash=key,
             title=key,
-            content_text=key,
+            content_text=content,
             published_at=published,
             url=f"https://{key}.example/story",
         )
-        for feed, key in ((own_feed, "Science"), (other_feed, "OtherAccount"))
+        for feed, key, content in (
+            (own_feed, "Science", "A published study reports a discovery. Researchers have a result to test."),
+            (own_feed, "Offering", "Earlier investors placed bets before the IPO. Trading began on November 19."),
+            (other_feed, "OtherAccount", "OtherAccount"),
+        )
     )
     await session.commit()
 
     class Editor:
         settings = Settings(timezone="Asia/Kolkata")
 
-        async def chat_json(self, _model, _system, prompt, _schema, **_kwargs):
+        async def chat_json(self, _model, _system, prompt, _schema, *, workflow, **_kwargs):
             assert "Science" in prompt and "OtherAccount" not in prompt
+            data = json.loads(prompt)
+            if workflow == "world_brief_review":
+                assert data["drafts"][0]["narration"] == "A published study reports a discovery."
+                assert "why" not in data["drafts"][0]
+                assert "Trading began on November 19." in prompt
+                return {"stories": [{"story": 2, "supported": False}, {"story": 1, "supported": True}]}
+            evidence_id = {source["title"]: source["id"] for source in data["sources"]}
             return {
                 "stories": [
                     {
                         "section": "science",
                         "headline": "Source-backed discovery",
                         "takeaway": "A discovery",
-                        "summary": "The source reports a discovery.",
+                        "summary": "A published study reports a discovery.",
                         "why": "Research has a new result.",
-                        "narration": "A published study reports a discovery. It gives researchers a new result to test.",
-                        "evidence": [1],
+                        "evidence": [evidence_id["Science"]],
+                    },
+                    {
+                        "section": "markets",
+                        "headline": "IPO still ahead",
+                        "takeaway": "Offering has yet to trade.",
+                        "summary": "The IPO is still upcoming.",
+                        "why": "Speculation.",
+                        "evidence": [evidence_id["Offering"]],
                     },
                     {
                         "section": "world",
@@ -48,7 +67,6 @@ async def test_edition_uses_owned_evidence_and_keeps_market_and_calendar_inputs(
                         "takeaway": "Unsupported",
                         "summary": "Unsupported.",
                         "why": "Unsupported.",
-                        "narration": "An unsupported claim.",
                         "evidence": [12],
                     },
                 ]
@@ -82,6 +100,7 @@ async def test_edition_uses_owned_evidence_and_keeps_market_and_calendar_inputs(
     )
     body = await world_brief.generate(session, user, Editor(), day, inputs=inputs, interests="")
     await session.commit()
+    assert body["fact_checked"] is True
     assert len(body["stories"]) == 1 and body["stories"][0]["sources"][0]["title"] == "Science"
     assert body["markets"][0]["alternatives"][0]["display_value"] == "−2%"
     assert body["radar"][0]["date"] == "2026-11-27"
@@ -91,6 +110,7 @@ async def test_edition_uses_owned_evidence_and_keeps_market_and_calendar_inputs(
     assert response.status_code == 200 and "Source-backed discovery" in response.text
     assert "A published study reports a discovery." in response.text
     assert "Sources disagree" in response.text and "Invented citation" not in response.text
+    assert "IPO still ahead" not in response.text
     await login(client, other)
     response = await client.get("/insights/world-brief?edition=2026-11-20")
     assert response.status_code == 404 and "Source-backed discovery" not in response.text

@@ -1,10 +1,11 @@
 (() => {
   let active;
-  const labels = {idle: 'Listen', loading: 'Cancel', playing: 'Pause', paused: 'Resume'};
+  const labels = {idle: 'Listen', loading: 'Listen', playing: 'Pause', paused: 'Resume'};
 
   function show(player, state, message = '') {
     player.state = state;
     player.button.textContent = labels[state];
+    player.button.disabled = state === 'loading';
     player.status.textContent = message;
   }
 
@@ -39,14 +40,14 @@
     stop(player);
     const request = new AbortController();
     player.pending = request;
-    show(player, 'loading', 'Preparing audio…');
+    show(player, 'loading');
     try {
-      const {editionAudio, audioRevision} = player.root.dataset;
+      const {editionAudio, audioRevision, audioVoice} = player.root.dataset;
       const response = await fetch(editionAudio, {
         method: 'POST',
         signal: request.signal,
         headers: {'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content},
-        body: new URLSearchParams({chapter: player.chapter, revision: audioRevision}),
+        body: new URLSearchParams({chapter: player.chapter, revision: audioRevision, voice: audioVoice}),
       });
       if (response.status === 409) {
         if (player.pending === request) reset(player, 'Reload to listen to the updated edition.');
@@ -85,7 +86,7 @@
       active = initialize(root, button);
     }
     if (active.state === 'idle') void loadChapter(active);
-    else if (active.state === 'loading') reset(active);
+    else if (active.state === 'loading') return;
     else if (active.state === 'paused') void play(active);
     else {
       active.audio.pause();

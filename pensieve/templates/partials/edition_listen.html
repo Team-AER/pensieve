@@ -1,5 +1,5 @@
 {% if audio_edition and audio_chapters %}
-<div class="edition-listen" data-edition-audio="/insights/audio/{{ audio_edition.id }}" data-audio-revision="{{ speech_revision }}" data-audio-chapters="{{ audio_chapters }}">
+<div class="edition-listen" data-edition-audio="/insights/audio/{{ audio_edition.id }}" data-audio-revision="{{ speech_revision }}" data-audio-chapters="{{ audio_chapters }}" data-audio-voice="{{ audio_voice }}">
   <button type="button" class="btn btn-primary" data-listen>Listen</button>
   <span class="muted small" data-listen-status role="status"></span>
 </div>

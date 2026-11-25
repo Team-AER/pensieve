@@ -1301,6 +1301,7 @@ async def save_account(
     theme: Annotated[str, Form()] = "auto",
 ):
     db_user = await session.get(User, user.id)
+    previous_voice = brief_audio.preferred_voice(db_user)
     if display_name.strip():
         db_user.display_name = display_name.strip()[:120]
     form = await request.form()
@@ -1315,6 +1316,13 @@ async def save_account(
     settings["auto_reader"] = str(form.get("auto_reader") or "") == "1"  # checkbox: absent means off
     db_user.settings = settings
     await session.commit()
+    if brief_audio.preferred_voice(db_user) != previous_voice:
+        from pensieve.ai.jobs import queue_latest_edition_audio
+
+        try:
+            await queue_latest_edition_audio({}, db_user.id)
+        except Exception:
+            log.warning("Could not queue audio for the updated voice", exc_info=True)
     return back("/manage/account", "account_saved")
 
 

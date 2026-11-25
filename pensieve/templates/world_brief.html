@@ -33,6 +33,9 @@
         {% endif %}
       </div>
       {% endif %}
+      {% if latest_is_stale %}
+      <p class="muted small">{% if scheduled %}Today’s edition is unavailable.{% else %}Daily editions are off.{% endif %} Showing the latest available edition.</p>
+      {% endif %}
     </header>
 
     {% if edition %}
@@ -41,7 +44,7 @@
         <div class="wb-lead">
           <p class="wb-kicker">Lead story</p>
           <h2><a href="#lead-story" hx-boost="false">{{ lead.headline }}</a></h2>
-          <p class="wb-lead-deck">{{ lead.summary }}</p>
+          <p class="wb-lead-deck">{{ lead.narration or lead.summary }}</p>
           {% include "partials/edition_listen.html" %}
         </div>
         <aside class="wb-quick" aria-labelledby="quick-read">
@@ -51,22 +54,25 @@
       </div>
       {% endif %}
 
+      {% if sections|length == 1 %}<p class="muted small">This edition covers {{ sections[0].label }}.</p>{% endif %}
       <nav class="wb-jump" aria-label="Edition sections" hx-boost="false">
         {% for section in sections %}<a class="chip" href="#{{ section.key }}">{{ section.label }}</a>{% endfor %}
         <a class="chip" href="#radar">On the Radar</a>
       </nav>
 
-      {% if markets %}
+      {% if featured_quotes or other_quotes %}
       <section class="wb-market" aria-labelledby="market-heading">
         <h2 id="market-heading">Market snapshot</h2>
+        {% if featured_quotes %}
         <ul class="wb-quote-grid">
-        {% for quote in markets[:4] %}{% include "partials/world_brief_quote.html" %}{% endfor %}
+        {% for quote in featured_quotes %}{% include "partials/world_brief_quote.html" %}{% endfor %}
         </ul>
-        {% if markets|length > 4 %}
+        {% else %}<p class="muted small">Market data is unavailable for this edition.</p>{% endif %}
+        {% if other_quotes %}
         <details class="wb-market-more">
           <summary class="btn btn-ghost">More market quotes {{ m.icon('chevron-down', 14) }}</summary>
           <ul class="wb-quote-grid wb-reveal">
-          {% for quote in markets[4:] %}{% include "partials/world_brief_quote.html" %}{% endfor %}
+          {% for quote in other_quotes %}{% include "partials/world_brief_quote.html" %}{% endfor %}
           </ul>
         </details>
         {% endif %}
@@ -116,12 +122,12 @@
         </section>
       </div>
 
-      {% if sections %}
+      {% if has_transcript %}
       <section class="wb-audio" id="brief-audio" aria-label="Transcript">
         <details class="wb-transcript">
           <summary class="btn btn-ghost">Read the transcript {{ m.icon('chevron-down', 14) }}</summary>
           <div class="wb-transcript-text wb-reveal">
-          {% for section in sections %}{% for story in section.stories %}
+          {% for section in sections %}{% for story in section.stories if story.narration %}
           <div data-brief-transcript-chapter><strong>{{ story.headline }}</strong><p>{{ story.narration }}</p></div>
           {% endfor %}{% endfor %}
           </div>

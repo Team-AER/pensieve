@@ -417,7 +417,8 @@ async def test_daily_paper_job(session, user, gateway, enqueued, monkeypatch):
     await jobs.ai_edition_audio({"job_try": 1, "job_id": job_id}, *args)
     assert (await ai_job(session, "edition_audio", script.id)).status == "done"
     assert len(calls) == 2 and all(voice == "am_michael" for _, voice, _ in calls)
-    await brief_audio.speech(script, 0, "am_michael")
+    assert await brief_audio.is_ready(script, "am_michael")
+    assert await brief_audio.read_prepared(script, 0, "am_michael")
     assert len(calls) == 2
 
 

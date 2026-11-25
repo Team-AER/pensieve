@@ -4,19 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
-from textwrap import shorten
 
 import httpx
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pensieve.ai import narration
 from pensieve.ai.client import LLMError
-from pensieve.ai.world_brief import SECTIONS, remove_citation_markers
+from pensieve.ai.world_brief import SECTIONS
 from pensieve.archive.storage import get_storage
 from pensieve.config import get_settings
-from pensieve.models import Insight
+from pensieve.models import Insight, User
 
 log = logging.getLogger(__name__)
 PAPER_NARRATION = "paper_narration"
@@ -34,7 +35,7 @@ def voices() -> dict[str, str]:
     return get_settings().world_brief_speech_voices or VOICES
 
 
-def preferred_voice(user) -> str:
+def preferred_voice(user: User) -> str:
     available = voices()
     selected = (user.settings or {}).get("narration_voice")
     if isinstance(selected, str) and selected in available:
@@ -47,11 +48,10 @@ async def paper_script(session: AsyncSession, edition: Insight) -> Insight | Non
     stories = [
         story for section in edition.body.get("sections", []) for story in section.get("stories", [])
     ][:10]
-    chapters = []
-    for story in stories:
-        title = shorten(story["title"], 140, placeholder="").rstrip(".!?")
-        summary = shorten(story.get("summary") or "", 215, placeholder="").rstrip(".!?")
-        chapters.append(f"{title}. {summary}." if summary else f"{title}.")
+    chapters = [
+        script for story in stories
+        if (script := narration.factual_script(story.get("summary") or "", story["title"], include_headline=True))
+    ]
     if not chapters:
         return None
     values = {
@@ -66,28 +66,55 @@ async def paper_script(session: AsyncSession, edition: Insight) -> Insight | Non
     ))
 
 
-def chapter_narration(story: dict) -> str:
-    narration = remove_citation_markers(story.get("narration") or "")
-    if narration:
-        return narration
-    takeaway = shorten(remove_citation_markers(story.get("takeaway") or story["summary"]), 180, placeholder="…")
-    context = shorten(remove_citation_markers(story["why"]), 180, placeholder="…")
-    return f"{takeaway.rstrip('.!?')}. Why it matters. {context}"
-
-
 def chapter_texts(edition: Insight) -> list[str]:
     if edition.kind == PAPER_NARRATION:
-        return edition.body.get("chapters", [])
+        return [
+            script
+            for text in edition.body.get("chapters", [])
+            if (script := narration.factual_script(text))
+        ]
+    if edition.body.get("fact_checked") is not True:
+        return []
     return [
-        chapter_narration(story)
+        script
         for section in SECTIONS
         for story in edition.body.get("stories", [])
-        if story["section"] == section
+        if story["section"] == section and narration.checked(script := story.get("narration") or "")
     ]
 
 
 def audio_revision(edition: Insight) -> str:
-    return hashlib.sha256(edition.generated_at.isoformat().encode()).hexdigest()[:24]
+    script = json.dumps(chapter_texts(edition), ensure_ascii=False)
+    return hashlib.sha256(f"{edition.generated_at.isoformat()}\n{script}".encode()).hexdigest()[:24]
+
+
+def audio_variant(model: str, voice: str) -> str:
+    return hashlib.sha256(f"{model}\n{voice}".encode()).hexdigest()[:24]
+
+
+def _key_prefix(edition: Insight, voice: str, model: str) -> str:
+    return f"brief-audio/{edition.user_id}/{edition.id}/{audio_revision(edition)}/{audio_variant(model, voice)}"
+
+
+def _valid_mp3(audio: bytes | None) -> bool:
+    return bool(
+        audio
+        and 16 <= len(audio) <= MAX_AUDIO_BYTES
+        and (audio[:3] == b"ID3" or (audio[0] == 255 and audio[1] & 224 == 224))
+    )
+
+
+async def is_ready(edition: Insight, voice: str) -> bool:
+    model = get_settings().world_brief_speech_model
+    storage = get_storage()
+    if not model or not storage or not chapter_texts(edition):
+        return False
+    try:
+        async with asyncio.timeout(2):
+            return await storage.exists(f"{_key_prefix(edition, voice, model)}/ready")
+    except Exception:
+        log.warning("Could not check edition audio readiness", exc_info=True)
+        return False
 
 
 async def _request_speech(text: str, voice: str, model: str) -> bytes:
@@ -121,37 +148,55 @@ async def _request_speech(text: str, voice: str, model: str) -> bytes:
                     raise LLMError("Speech gateway exceeded the chapter size limit")
     except httpx.HTTPError as exc:
         raise LLMError("The self-hosted speech gateway did not respond") from exc
-    if len(audio) < 16 or (audio[:3] != b"ID3" and not (audio[0] == 255 and audio[1] & 224 == 224)):
+    if not _valid_mp3(audio):
         raise LLMError("Speech gateway returned invalid MP3 audio")
     return bytes(audio)
 
 
-async def speech(edition: Insight, chapter: int, voice: str, *, persist: bool = False) -> bytes:
-    settings = get_settings()
-    model = settings.world_brief_speech_model
-    text = chapter_texts(edition)[chapter]
-    fingerprint = hashlib.sha256(f"{model}\n{voice}\n{text}".encode()).hexdigest()
-    key = f"brief-audio/{edition.user_id}/{edition.id}/{audio_revision(edition)}/{fingerprint}.mp3"
+async def prepare(edition: Insight, voice: str) -> int:
+    """Publish readiness only after every chapter of this voice and script has been written."""
+    model = get_settings().world_brief_speech_model
+    chapters = chapter_texts(edition)
+    if not model or not chapters:
+        return 0
     storage = get_storage()
-    if persist and not storage:
+    if not storage:
         raise LLMError("Narration storage is unavailable")
-    async with _slots:
-        if storage:
-            try:
-                cached = await storage.get(key)
-                if cached:
-                    return cached
-            except Exception:
-                log.warning("World Brief audio cache read failed", exc_info=True)
-                if persist:
-                    raise LLMError("Narration storage is unavailable") from None
-                storage = None
-        data = await _request_speech(text, voice, model)
-        if storage:
-            try:
+    prefix = _key_prefix(edition, voice, model)
+    try:
+        async with _slots:
+            if await storage.exists(f"{prefix}/ready"):
+                return len(chapters)
+            for number, text in enumerate(chapters):
+                key = f"{prefix}/{number}.mp3"
+                if _valid_mp3(await storage.get(key)):
+                    continue
+                data = await _request_speech(text, voice, model)
                 await storage.put(key, data, "audio/mpeg")
-            except Exception:
-                log.warning("World Brief audio cache write failed", exc_info=True)
-                if persist:
-                    raise LLMError("Narration storage is unavailable") from None
-        return data
+            await storage.put(f"{prefix}/ready", b"ready", "text/plain")
+    except LLMError:
+        raise
+    except Exception as exc:
+        raise LLMError("Narration storage is unavailable") from exc
+    return len(chapters)
+
+
+async def read_prepared(edition: Insight, chapter: int, voice: str) -> bytes | None:
+    """A playback request reads storage exclusively. A missing chapter can never start synthesis."""
+    model = get_settings().world_brief_speech_model
+    storage = get_storage()
+    if not model or not storage:
+        return None
+    prefix = _key_prefix(edition, voice, model)
+    marker = f"{prefix}/ready"
+    try:
+        async with asyncio.timeout(5):
+            if not await storage.exists(marker):
+                return None
+            audio = await storage.get(f"{prefix}/{chapter}.mp3")
+            if _valid_mp3(audio):
+                return audio
+            await storage.delete([marker])
+    except Exception:
+        log.warning("Could not read prepared edition audio", exc_info=True)
+    return None

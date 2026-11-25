@@ -10,8 +10,7 @@ from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import select
 
 from pensieve import queue
-from pensieve.ai import brief_audio
-from pensieve.ai.client import LLMError
+from pensieve.ai import brief_audio, narration
 from pensieve.ai.common import ai_on
 from pensieve.ai.jobs import user_digest_time, world_brief_job_id
 from pensieve.ai.world_brief import KIND, SECTIONS, local_day, remove_citation_markers
@@ -38,7 +37,8 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
         for story in body.get("stories", [])
     ]
     for story in stories:
-        story["narration"] = brief_audio.chapter_narration(story)
+        script = story.get("narration") or ""
+        story["narration"] = script if body.get("fact_checked") is True and narration.checked(script) else ""
     lead = stories[0] if stories else None
     sections = [
         {"key": key, "label": title, "stories": grouped}
@@ -51,6 +51,8 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
         time_format = "%d %b %Y" if quote.get("observed_precision") == "date" else "%d %b, %H:%M %z"
         timestamp = datetime.fromisoformat(observed).strftime(time_format) if observed else ""
         markets.append({**quote, "time_label": timestamp})
+    markets.sort(key=lambda quote: quote["status"] == "unavailable")
+    featured_quotes = [quote for quote in markets if quote["status"] != "unavailable"][:4]
     latest_item = (
         select(Item.published_at)
         .where(Item.feed_id == Feed.id)
@@ -77,22 +79,27 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
         for feed, published in sources
     ]
     hour, minute = user_digest_time(user)
-    server_audio = bool(selected and get_settings().world_brief_speech_model)
+    voice = brief_audio.preferred_voice(user)
+    server_audio = selected is not None and await brief_audio.is_ready(selected, voice)
     response = render(
         request,
         "world_brief.html",
         {
             "edition": selected,
             "edition_date": date.fromisoformat(selected.period) if selected else None,
+            "latest_is_stale": edition is None and selected is not None and selected.period < local_day().isoformat(),
             "history": history,
             "brief": body,
             "lead": lead,
             "quick_read": stories[:3],
             "sections": sections,
-            "markets": markets,
+            "featured_quotes": featured_quotes,
+            "other_quotes": markets[len(featured_quotes):],
             "audio_edition": selected if server_audio else None,
             "audio_chapters": len(brief_audio.chapter_texts(selected)) if server_audio else 0,
+            "audio_voice": voice,
             "speech_revision": brief_audio.audio_revision(selected) if server_audio else "",
+            "has_transcript": any(story["narration"] for story in stories),
             "source_health": source_health,
             "can_generate": ai_on(user),
             "scheduled": bool((user.settings or {}).get("world_brief_schedule")),
@@ -148,9 +155,8 @@ async def world_brief_audio(
         raise HTTPException(404, "Chapter not found.")
     if revision != brief_audio.audio_revision(edition):
         raise HTTPException(409, "This edition changed. Reload the page first.")
-    await session.commit()  # release the connection before waiting for speech synthesis
-    try:
-        audio = await brief_audio.speech(edition, chapter, voice)
-    except LLMError as exc:
-        raise HTTPException(502, str(exc)) from exc
+    await session.commit()
+    audio = await brief_audio.read_prepared(edition, chapter, voice)
+    if audio is None:
+        raise HTTPException(503, "Prepared audio is unavailable")
     return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "private, no-store"})

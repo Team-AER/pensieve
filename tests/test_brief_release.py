@@ -1,8 +1,13 @@
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
 
-from pensieve.ai import brief_audio, brief_providers, world_brief
+import pytest
+from sqlalchemy import select
+
+from pensieve.ai import brief_audio, brief_providers, jobs, narration, world_brief
+from pensieve.ai.client import LLMError
 from pensieve.archive.storage import MemoryStorage
+from pensieve.models import Insight
 from tests.test_web_support import login, make_user
 
 
@@ -19,34 +24,64 @@ async def test_gateway_audio_is_owned_and_bound_to_revision(client, session, use
     monkeypatch.setattr(brief_audio.get_settings(), "world_brief_speech_model", "pensieve-kokoro")
 
     day = date(2026, 11, 20)
-    body = {
-        "stories": [
-            {"section": "world", "headline": "One headline", "summary": "A summary [7, 9].", "why": "Context."}
-        ]
-    }
+    stories = [
+        {"section": "world", "headline": "One headline", "summary": "A summary [7, 9].", "why": "Context.",
+         "narration": "A summary."},
+        {"section": "technology", "headline": "Second headline", "summary": "Another summary.", "why": "Context.",
+         "narration": "Another summary."},
+    ]
+    body = {"stories": stories, "fact_checked": True}
     await world_brief.save_edition(session, user, day, world_brief.KIND, body)
     await session.commit()
-    from sqlalchemy import select
-
-    from pensieve.models import Insight
-
     edition = await session.scalar(select(Insight).where(Insight.user_id == user.id))
     path = f"/insights/world-brief/audio/{edition.id}"
     params = {"revision": brief_audio.audio_revision(edition), "chapter": "0"}
     headers = await login(client, user)
+    assert (await client.post(path, headers=headers, data=params)).status_code == 503
+    assert "data-listen>Listen" not in (await client.get("/insights/world-brief")).text
+    assert calls == []
+
+    async def failed_second(text, voice, model):
+        if text == "Another summary.":
+            raise LLMError("Speech model unavailable")
+        return await fake_speech(text, voice, model)
+
+    monkeypatch.setattr(brief_audio, "_request_speech", failed_second)
+    with pytest.raises(LLMError):
+        await brief_audio.prepare(edition, "am_michael")
+    assert not await brief_audio.is_ready(edition, "am_michael")
+    assert (await client.post(path, headers=headers, data=params)).status_code == 503
+    assert calls == [("A summary.", "am_michael", "pensieve-kokoro")]
+
+    monkeypatch.setattr(brief_audio, "_request_speech", fake_speech)
+    await brief_audio.prepare(edition, "am_michael")
     encoded = await client.post(path, headers=headers, data=params)
     assert encoded.status_code == 200 and encoded.headers["Content-Type"] == "audio/mpeg"
     assert encoded.content.startswith(b"ID3") and encoded.headers["Cache-Control"] == "private, no-store"
     assert (await client.post(path, headers=headers, data=params)).content == encoded.content
-    assert len(calls) == 1 and calls[0][1:] == ("am_michael", "pensieve-kokoro")
-    assert calls[0][0] == "A summary. Why it matters. Context."
+    assert calls == [
+        ("A summary.", "am_michael", "pensieve-kokoro"),
+        ("Another summary.", "am_michael", "pensieve-kokoro"),
+    ]
     page = await client.get("/insights/world-brief", headers=headers)
     assert "A summary." in page.text and "[7, 9]" not in page.text
     assert "data-listen>Listen" in page.text and "narration_voice" not in page.text
+    assert '<p>A summary.</p>' in page.text and '<p>A summary. Why it matters.' not in page.text
     preferences = await client.get("/manage/account")
     assert 'value="am_michael" selected' in preferences.text
+    queued = []
+
+    async def enqueue(_ctx, function, *args, job_id):
+        queued.append((function, args, job_id))
+
+    monkeypatch.setattr(jobs, "_enqueue", enqueue)
     saved = await client.post("/manage/account/profile", headers=headers, data={"narration_voice": "bf_emma"})
     assert saved.status_code == 303
+    assert len(queued) == 1 and queued[0][1][-1] == "bf_emma"
+    assert (await client.post(path, headers=headers, data=params)).status_code == 503
+    assert len(calls) == 2
+    assert (await client.post(path, headers=headers, data={**params, "voice": "am_michael"})).status_code == 200
+    await brief_audio.prepare(edition, "bf_emma")
     assert (await client.post(path, headers=headers, data=params)).status_code == 200
     assert calls[-1][1:] == ("bf_emma", "pensieve-kokoro")
     assert (
@@ -87,6 +122,23 @@ async def test_public_feeds_validate_quotes_and_calendar(monkeypatch):
 
 
 async def test_speech_revision_changes_when_story_changes():
-    original = SimpleNamespace(generated_at=datetime(2026, 11, 20, tzinfo=UTC))
-    revised = SimpleNamespace(generated_at=datetime(2026, 11, 21, tzinfo=UTC))
+    original = SimpleNamespace(
+        kind=brief_audio.PAPER_NARRATION, generated_at=datetime(2026, 11, 20, tzinfo=UTC),
+        body={"chapters": ["First report."]},
+    )
+    revised = SimpleNamespace(
+        kind=original.kind, generated_at=original.generated_at, body={"chapters": ["Corrected report."]},
+    )
     assert brief_audio.audio_revision(original) != brief_audio.audio_revision(revised)
+
+
+def test_transcript_uses_complete_factual_sentences():
+    text = "The U.S. approved the sale at $83.50 per share [7]. Trading began on Thursday. Why it matters. Advice."
+    assert narration.factual_script(text) == "The U.S. approved the sale at $83.50 per share. Trading began on Thursday."
+    assert narration.factual_script("An unfinished statement …", "The sale closed") == "The sale closed."
+    assert not narration.checked("Why it matters. This changes your plans.")
+    edition = SimpleNamespace(
+        kind=world_brief.KIND,
+        body={"stories": [{"section": "world", "narration": "Old unreviewed copy."}]},
+    )
+    assert brief_audio.chapter_texts(edition) == []
