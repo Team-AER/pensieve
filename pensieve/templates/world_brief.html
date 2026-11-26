@@ -1,6 +1,17 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
 {% import "_shell.html" as shell with context %}
+{% macro citation_pills(story, paragraph) -%}
+  {%- if story.citations and story.citations[paragraph] -%}
+  {{ " " }}<span class="wb-citations">
+    {%- for source in story.citations[paragraph] -%}
+    <a class="wb-citation" href="{{ source.url }}" rel="noreferrer" hx-boost="false"
+       title="{{ source.publisher }} · {{ source.title }}"
+       aria-label="Source {{ source.number }} from {{ source.publisher }}{% if source.provenance == 'secondary' %}, secondary coverage{% endif %}, {{ source.title }}">{{ source.number }}</a>
+    {%- endfor -%}
+  </span>
+  {%- endif -%}
+{%- endmacro %}
 {% block title %}Daily World Brief · Pensieve{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ static('world-brief.css') }}">{% endblock %}
 {% block body %}
@@ -44,7 +55,7 @@
         <div class="wb-lead">
           <p class="wb-kicker">Lead story</p>
           <h2><a href="#lead-story" hx-boost="false">{{ lead.headline }}</a></h2>
-          <p class="wb-lead-deck">{{ lead.narration or lead.summary }}</p>
+          <p class="wb-lead-deck">{{ lead.narration or lead.summary }}{{ citation_pills(lead, 'narration' if lead.narration else 'summary') }}</p>
           {% include "partials/edition_listen.html" %}
           {% if sections|length == 1 %}
           <p class="wb-edition-scope chip">Edition scope <strong>{{ sections[0].label }}</strong></p>
@@ -52,7 +63,7 @@
         </div>
         <aside class="wb-quick" aria-labelledby="quick-read">
           <h2 id="quick-read">The day in 30 seconds</h2>
-          <ol>{% for story in quick_read %}<li>{{ story.takeaway }}</li>{% endfor %}</ol>
+          <ol>{% for story in quick_read %}<li>{{ story.takeaway }}{{ citation_pills(story, 'takeaway') }}</li>{% endfor %}</ol>
         </aside>
       </div>
       {% endif %}
@@ -102,14 +113,8 @@
             {% for story in section.stories %}
             <article class="wb-story" data-brief-chapter{% if story is sameas lead %} id="lead-story" tabindex="-1"{% endif %}>
               <h3>{{ story.headline }}</h3>
-              <p class="wb-summary">{{ story.summary }}</p>
-              <p class="wb-why"><strong>Why it matters</strong> {{ story.why }}</p>
-              <ul class="wb-sources" aria-label="Sources">
-                {% for source in story.sources %}
-                <li><a href="{{ source.url }}" rel="noreferrer" hx-boost="false">{{ source.publisher }}</a>{% if source.provenance != 'reporting' %} <span>{{ source.provenance }}</span>{% endif %}</li>
-                {% endfor %}
-                {% if story.secondary_only %}<li class="wb-secondary">Secondary coverage only</li>{% endif %}
-              </ul>
+              <p class="wb-summary">{{ story.summary }}{% if story.secondary_only %} <span class="wb-secondary">Secondary coverage only</span>{% endif %}{{ citation_pills(story, 'summary') }}</p>
+              <p class="wb-why"><strong>Why it matters</strong> {{ story.why }}{{ citation_pills(story, 'why') }}</p>
             </article>
             {% endfor %}
           </section>
@@ -143,7 +148,7 @@
           <summary class="btn btn-ghost">Read the transcript {{ m.icon('chevron-down', 14) }}</summary>
           <div class="wb-transcript-text wb-reveal">
           {% for section in sections %}{% for story in section.stories if story.narration %}
-          <div data-brief-transcript-chapter><strong>{{ story.headline }}</strong><p>{{ story.narration }}</p></div>
+          <div data-brief-transcript-chapter><strong>{{ story.headline }}</strong><p>{{ story.narration }}{{ citation_pills(story, 'narration') }}</p></div>
           {% endfor %}{% endfor %}
           </div>
         </details>

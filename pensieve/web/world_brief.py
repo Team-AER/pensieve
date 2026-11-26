@@ -13,7 +13,14 @@ from pensieve import queue
 from pensieve.ai import brief_audio, narration
 from pensieve.ai.common import ai_on
 from pensieve.ai.jobs import user_digest_time, world_brief_job_id
-from pensieve.ai.world_brief import KIND, SECTIONS, local_day, remove_citation_markers
+from pensieve.ai.world_brief import (
+    CITATION_FIELDS,
+    KIND,
+    SECTIONS,
+    local_day,
+    public_link,
+    remove_citation_markers,
+)
 from pensieve.config import get_settings
 from pensieve.models import FEED_KIND_RSS, Feed, Insight, Item
 from pensieve.web.templating import DB, CsrfUser, CurrentUser, render
@@ -28,6 +35,31 @@ QUOTE_SOURCES = {
     "FED_ODDS": "https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html",
     "NIFTY": "https://www.niftyindices.com/reports/daily-reports",
 }
+
+
+def _inline_citations(stories: list[dict]) -> None:
+    """Number each cited URL once per edition, including repeat appearances of a paragraph."""
+    numbers: dict[str, int] = {}
+    for story in stories:
+        sources = story.get("sources", [])
+        positions = story.get("citations")
+        if positions is None:
+            # Earlier editions were reviewed against their source lists as a whole.
+            positions = {
+                field: list(range(1, len(sources) + 1)) for field in ("takeaway", "summary", "narration")
+            }
+        used = {
+            position for field in CITATION_FIELDS if story.get(field) for position in positions.get(field, [])
+        }
+        cited = {}
+        for position, source in enumerate(sources, 1):
+            url = source.get("url")
+            if position in used and public_link(url):
+                cited[position] = {**source, "number": numbers.setdefault(url, len(numbers) + 1)}
+        story["citations"] = {
+            field: [cited[position] for position in positions.get(field, []) if position in cited]
+            for field in CITATION_FIELDS
+        }
 
 
 @router.get("/insights/world-brief")
@@ -48,6 +80,7 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
     for story in stories:
         script = story.get("narration") or ""
         story["narration"] = script if body.get("fact_checked") is True and narration.checked(script) else ""
+    _inline_citations(stories)
     lead = stories[0] if stories else None
     sections = [
         {"key": key, "label": title, "stories": grouped}
