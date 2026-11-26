@@ -100,6 +100,12 @@ async def test_public_feeds_validate_quotes_and_calendar(monkeypatch):
     async def documents(url):
         if "cboe.com" in url:
             return b"DATE,CLOSE\n11/19/2026,28.44\n11/20/2026,30.99\n11/26/2026,80\n"
+        if "id=DCOILBRENTEU" in url:
+            return b"observation_date,DCOILBRENTEU\n2026-11-19,95.17\n2026-11-20,92.76\n2026-11-23,.\n2026-11-24,91.80\n"
+        if "ind_close_all_23112026.csv" in url:
+            return b"Index Name,Index Date,Closing Index Value,Change(%)\nNifty 50,23-11-2026,25600,1.25\n"
+        if "dng-api.invesco.com" in url:
+            return b'{"effectiveDate":"2026-11-20","cusip":"46090E103","currency":"USD","nav":609.106957}'
         if "centralbank.ae" in url:
             if "2026-11-23" in url:
                 return b"<p>Last updated: Friday 20 November 2026</p><table><tr><td>US Dollar</td><td>3.6725</td></tr></table>"
@@ -109,10 +115,13 @@ async def test_public_feeds_validate_quotes_and_calendar(monkeypatch):
     monkeypatch.setattr(brief_providers, "document", documents)
     inputs = await brief_providers.collect_public(day)
     values = {quote.instrument: quote for quote in inputs.markets}
-    assert set(values) == {"VIX", "USD_AED"}
+    assert set(values) == {"VIX", "USD_AED", "BRENT", "NIFTY", "QQQ"}
     assert values["VIX"].observed_at.date() == date(2026, 11, 20)
     assert values["USD_AED"].observed_at.date() == date(2026, 11, 20)
     assert values["USD_AED"].display_value == "3.6725"
+    assert values["BRENT"].display_value == "$92.76 (-2.53%)"
+    assert values["NIFTY"].display_value == "25,600.00 (+1.25%)"
+    assert values["QQQ"].display_value == "$609.11"
 
     page = b"""<div class="panel-body"><div class="row"><div>2:00 p.m.</div>
         <div><p>Beige Book</p><p>Cancelled due to closure</p></div><div>25</div></div></div>"""

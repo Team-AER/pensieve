@@ -62,6 +62,18 @@
 .wb-lead h2 a { color: var(--ink); text-decoration: none; }
 .wb-lead h2 a:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: .12em; }
 .wb-lead-deck { margin: 0 0 1rem; max-inline-size: 62ch; color: var(--ink-2); }
+.wb-edition-scope.chip {
+  display: flex;
+  flex-wrap: wrap;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-block-start: .85rem;
+  padding: .3rem .7rem;
+  border: 1px solid var(--line-3);
+  border-radius: 999px;
+  white-space: normal;
+}
+.wb-edition-scope strong { color: var(--ink-2); }
 
 .wb-quick { background: var(--ai-soft); border-inline-start: 1px solid var(--ai-line); border-start-end-radius: inherit; border-end-end-radius: inherit; }
 .wb-quick h2 { margin: 0 0 .7rem; color: var(--ai-ink); font: 650 1.35rem/1.15 var(--font-display); }
@@ -86,28 +98,41 @@
 .wb-jump .chip:focus-visible, .wb-editions a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .wb-market { margin: 1.1rem 0 1.55rem; }
-.wb-market h2 { margin: 0 0 .55rem; font: 650 1.28rem/1.15 var(--font-display); }
-.wb-quote-grid {
+.wb-ticker { display: block; }
+.wb-ticker-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .55rem; }
+.wb-ticker-head h2 { margin: 0; font: 650 1.28rem/1.15 var(--font-display); }
+.wb-ticker-controls { display: flex; gap: .25rem; }
+.wb-ticker-controls[hidden],
+[data-ticker-toggle][hidden],
+[data-ticker-toggle]:not([data-playing]) svg:first-child,
+[data-ticker-toggle][data-playing] svg:last-child { display: none; }
+.wb-quote-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1px;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(11.75rem, 24%, 15rem);
   margin: 0;
   padding: 0;
   list-style: none;
-  overflow: hidden;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: inline proximity;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-3) var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  background: var(--line);
+  background: var(--card);
 }
+.wb-quote-strip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .wb-quote {
   min-inline-size: 0;
   padding: .75rem .9rem;
   display: grid;
   align-content: start;
   gap: .15rem;
-  background: var(--card);
+  scroll-snap-align: start;
   font-size: var(--text-md);
 }
+.wb-quote + .wb-quote { border-inline-start: 1px solid var(--line); }
 .wb-quote-label { color: var(--ink-2); font-weight: 650; }
 .wb-quote-value { font: 650 1.16rem/1.2 var(--font-mono); font-variant-numeric: tabular-nums; }
 .wb-quote-meta, .wb-quote time { color: var(--muted); }
@@ -116,9 +141,12 @@
 .wb-quote .wb-up { color: var(--ai-ink); }
 .wb-quote-conflict summary { color: var(--ink-2); font-weight: 650; }
 .wb-quote-conflict ul { margin: .25rem 0 0; padding-inline-start: 1rem; }
-.wb-market-more { margin-top: .25rem; }
-.wb-market-more summary { min-block-size: 44px; }
-.wb-market-more .wb-quote-grid { margin-top: .25rem; }
+.wb-market-empty { padding: .65rem .9rem; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.wb-market-missing { margin-block-start: .45rem; color: var(--muted); font-size: var(--text-md); }
+.wb-market-missing > summary { display: inline-flex; align-items: center; gap: .35rem; min-block-size: 32px; }
+.wb-market-missing > summary::-webkit-details-marker { display: none; }
+.wb-market-missing[open] > summary svg { transform: rotate(180deg); }
+.wb-market-missing > ul { display: flex; flex-wrap: wrap; gap: .3rem 1rem; padding: .4rem 0 0; margin: 0; list-style: none; }
 
 .wb-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: clamp(1rem, 3.5vw, 2.4rem); }
 .wb :is(.wb-section, .wb-radar, .wb-audio, #lead-story) { scroll-margin-top: calc(var(--bar-top, 56px) + .75rem); }
@@ -183,7 +211,8 @@
     scroll-snap-type: inline proximity;
   }
   .wb-jump .chip { flex: none; min-block-size: 44px; scroll-snap-align: start; }
-  .wb-quote-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wb-ticker-controls .btn-icon { min-inline-size: 44px; min-block-size: 44px; }
+  .wb-market-missing > summary { min-block-size: 44px; }
   .wb-quote { padding: .65rem .7rem; }
   .wb-source-health > summary { display: list-item; align-content: center; min-block-size: 44px; }
   .wb-edition-actions button { min-block-size: 44px; }

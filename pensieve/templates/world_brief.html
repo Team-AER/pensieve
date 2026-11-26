@@ -46,6 +46,9 @@
           <h2><a href="#lead-story" hx-boost="false">{{ lead.headline }}</a></h2>
           <p class="wb-lead-deck">{{ lead.narration or lead.summary }}</p>
           {% include "partials/edition_listen.html" %}
+          {% if sections|length == 1 %}
+          <p class="wb-edition-scope chip">Edition scope <strong>{{ sections[0].label }}</strong></p>
+          {% endif %}
         </div>
         <aside class="wb-quick" aria-labelledby="quick-read">
           <h2 id="quick-read">The day in 30 seconds</h2>
@@ -54,25 +57,37 @@
       </div>
       {% endif %}
 
-      {% if sections|length == 1 %}<p class="muted small">This edition covers {{ sections[0].label }}.</p>{% endif %}
       <nav class="wb-jump" aria-label="Edition sections" hx-boost="false">
         {% for section in sections %}<a class="chip" href="#{{ section.key }}">{{ section.label }}</a>{% endfor %}
         <a class="chip" href="#radar">On the Radar</a>
       </nav>
 
-      {% if featured_quotes or other_quotes %}
+      {% if quotes or unavailable_quotes %}
       <section class="wb-market" aria-labelledby="market-heading">
-        <h2 id="market-heading">Market snapshot</h2>
-        {% if featured_quotes %}
-        <ul class="wb-quote-grid">
-        {% for quote in featured_quotes %}{% include "partials/world_brief_quote.html" %}{% endfor %}
-        </ul>
-        {% else %}<p class="muted small">Market data is unavailable for this edition.</p>{% endif %}
-        {% if other_quotes %}
-        <details class="wb-market-more">
-          <summary class="btn btn-ghost">More market quotes {{ m.icon('chevron-down', 14) }}</summary>
-          <ul class="wb-quote-grid wb-reveal">
-          {% for quote in other_quotes %}{% include "partials/world_brief_quote.html" %}{% endfor %}
+        <market-ticker class="wb-ticker">
+          <div class="wb-ticker-head">
+            <h2 id="market-heading">Market ticker</h2>
+            {% if quotes|length > 1 %}
+            <div class="wb-ticker-controls" data-ticker-controls hidden>
+              <button type="button" class="btn btn-icon btn-sm" data-ticker-back aria-label="Previous market quote">{{ m.icon('back', 14) }}</button>
+              <button type="button" class="btn btn-icon btn-sm" data-ticker-toggle aria-label="Pause ticker">{{ m.icon('pause', 14) }}{{ m.icon('play', 14) }}</button>
+              <button type="button" class="btn btn-icon btn-sm" data-ticker-next aria-label="Next market quote">{{ m.icon('forward', 14) }}</button>
+            </div>
+            {% endif %}
+          </div>
+          {% if quotes %}
+          <ul class="wb-quote-strip" tabindex="0" aria-label="Market quotes">
+          {% for quote in quotes %}{% include "partials/world_brief_quote.html" %}{% endfor %}
+          </ul>
+          {% else %}<p class="wb-market-empty muted small">No market quotes for this edition.</p>{% endif %}
+        </market-ticker>
+        {% if unavailable_quotes %}
+        <details class="wb-market-missing">
+          <summary>Unavailable quotes ({{ unavailable_quotes|length }}) {{ m.icon('chevron-down', 14) }}</summary>
+          <ul class="wb-reveal">
+            {% for quote in unavailable_quotes %}
+            <li>{% if quote.url %}<a href="{{ quote.url }}" hx-boost="false" rel="noreferrer">{{ quote.label }}</a>{% else %}{{ quote.label }}{% endif %}</li>
+            {% endfor %}
           </ul>
         </details>
         {% endif %}
@@ -176,4 +191,4 @@
   {{ shell.overlays() }}
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ static('reader.js') }}" defer></script><script src="{{ static('edition-audio.js') }}" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ static('reader.js') }}" defer></script><script src="{{ static('edition-audio.js') }}" defer></script><script src="{{ static('market-ticker.js') }}" defer></script>{% endblock %}

@@ -116,6 +116,8 @@ async def test_edition_uses_owned_evidence_and_keeps_market_and_calendar_inputs(
     assert "A published study reports a discovery." in response.text
     assert "Sources disagree" in response.text and "Invented citation" not in response.text
     assert "IPO still ahead" not in response.text
+    assert '<p class="wb-edition-scope chip">Edition scope <strong>Spectacular</strong></p>' in response.text
+    assert 'aria-label="Market quotes"' in response.text and "Unavailable quotes (10)" in response.text
     await login(client, other)
     response = await client.get("/insights/world-brief?edition=2026-11-20")
     assert response.status_code == 404 and "Source-backed discovery" not in response.text

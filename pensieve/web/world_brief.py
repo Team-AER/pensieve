@@ -19,6 +19,15 @@ from pensieve.models import FEED_KIND_RSS, Feed, Insight, Item
 from pensieve.web.templating import DB, CsrfUser, CurrentUser, render
 
 router = APIRouter()
+QUOTE_SOURCES = {
+    "QQQ": "https://www.invesco.com/us/en/financial-products/etfs/invesco-qqq-trust-series-1.html",
+    "SPY": "https://www.ssga.com/us/en/intermediary/etfs/state-street-spdr-sp-500-etf-trust-spy",
+    "DIA": "https://www.ssga.com/us/en/intermediary/etfs/state-street-spdr-dow-jones-industrial-average-etf-trust-dia",
+    "KOSPI": "https://data.krx.co.kr/",
+    "BRENT": "https://fred.stlouisfed.org/series/DCOILBRENTEU",
+    "FED_ODDS": "https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html",
+    "NIFTY": "https://www.niftyindices.com/reports/daily-reports",
+}
 
 
 @router.get("/insights/world-brief")
@@ -46,13 +55,17 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
         if (grouped := [story for story in stories if story["section"] == key])
     ]
     markets = []
+    unavailable_quotes = []
     for quote in body.get("markets", []):
+        if quote["status"] == "unavailable" or not quote.get("display_value"):
+            unavailable_quotes.append(
+                {**quote, "url": quote.get("url") or QUOTE_SOURCES.get(quote["instrument"])}
+            )
+            continue
         observed = quote.get("observed_at")
         time_format = "%d %b %Y" if quote.get("observed_precision") == "date" else "%d %b, %H:%M %z"
         timestamp = datetime.fromisoformat(observed).strftime(time_format) if observed else ""
         markets.append({**quote, "time_label": timestamp})
-    markets.sort(key=lambda quote: quote["status"] == "unavailable")
-    featured_quotes = [quote for quote in markets if quote["status"] != "unavailable"][:4]
     latest_item = (
         select(Item.published_at)
         .where(Item.feed_id == Feed.id)
@@ -87,14 +100,16 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
         {
             "edition": selected,
             "edition_date": date.fromisoformat(selected.period) if selected else None,
-            "latest_is_stale": edition is None and selected is not None and selected.period < local_day().isoformat(),
+            "latest_is_stale": edition is None
+            and selected is not None
+            and selected.period < local_day().isoformat(),
             "history": history,
             "brief": body,
             "lead": lead,
             "quick_read": stories[:3],
             "sections": sections,
-            "featured_quotes": featured_quotes,
-            "other_quotes": markets[len(featured_quotes):],
+            "quotes": markets,
+            "unavailable_quotes": unavailable_quotes,
             "audio_edition": selected if server_audio else None,
             "audio_chapters": len(brief_audio.chapter_texts(selected)) if server_audio else 0,
             "audio_voice": voice,
@@ -145,7 +160,8 @@ async def world_brief_audio(
         raise HTTPException(503, "The self-hosted speech model is not configured.")
     edition = await session.scalar(
         select(Insight).where(
-            Insight.id == edition_id, Insight.user_id == user.id,
+            Insight.id == edition_id,
+            Insight.user_id == user.id,
             Insight.kind.in_((KIND, brief_audio.PAPER_NARRATION)),
         )
     )

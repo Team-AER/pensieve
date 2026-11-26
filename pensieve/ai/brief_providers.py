@@ -11,13 +11,16 @@ import re
 from collections.abc import Awaitable
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
+from io import BytesIO
+from itertools import pairwise
 from urllib.parse import urlencode
+from zipfile import BadZipFile, ZipFile
 from zoneinfo import ZoneInfo
 
 import httpx
 from lxml import etree, html
 
-from pensieve.ai.world_brief import EditionInputs, MarketObservation, RadarEvent
+from pensieve.ai.world_brief import MARKETS, EditionInputs, MarketObservation, RadarEvent
 from pensieve.fetch.http import get
 
 log = logging.getLogger(__name__)
@@ -26,11 +29,13 @@ VIX_URL = "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.c
 VIX_SOURCE = "https://www.cboe.com/tradable_products/vix/vix_historical_data"
 TAIEX_URL = "https://openapi.twse.com.tw/v1/exchangeReport/FMTQIK"
 TAIEX_SOURCE = "https://www.twse.com.tw/en/trading/historical/fmtqik.html"
-BRENT_URL = "https://www.eia.gov/dnav/pet/hist/RBRTED.htm"
 CBUAE_URL = "https://centralbank.ae/en/forex-eibor/exchange-rates/"
 CBUAE_DATES_URL = "https://centralbank.ae/umbraco/Surface/Exchange/GetExchangeRateAllCurrencyDate"
 NYSE_URL = "https://www.nyse.com/markets/hours-calendars"
-NIKKEI_SOURCE = "https://fred.stlouisfed.org/series/NIKKEI225/"
+FRED_URL = "https://fred.stlouisfed.org"
+NIFTY_ARCHIVE = "https://archives.nseindia.com/content/indices"
+SSGA_ARCHIVE = "https://www.ssga.com/library-content/products/fund-data/etfs/us"
+SPREADSHEET_NS = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 MAX_AGE = timedelta(days=7)
 
 
@@ -68,12 +73,15 @@ def close_quote(
     zone: ZoneInfo,
     display_prefix: str = "",
     session: str = "Official daily close",
+    reported_change: Decimal | None = None,
 ) -> list[MarketObservation]:
     recent = latest_two(rows, day)
     if not recent:
         return []
     observed_day, value = recent[-1]
-    change = (value / recent[-2][1] - 1) * 100 if len(recent) == 2 and recent[0][1] > 0 else None
+    change = reported_change
+    if change is None and len(recent) == 2 and recent[0][1] > 0:
+        change = (value / recent[-2][1] - 1) * 100
     suffix = f" ({change:+.2f}%)" if change is not None else ""
     direction = "up" if change and change > 0 else "down" if change and change < 0 else "flat"
     return [
@@ -128,53 +136,151 @@ async def twse_taiex(day: date) -> list[MarketObservation]:
     )
 
 
-async def eia_brent(day: date) -> list[MarketObservation]:
-    root = html.fromstring(await document(BRENT_URL))
+async def fred_rows(series: str, day: date) -> list[tuple[date, Decimal]]:
+    query = urlencode({"id": series, "cosd": str(day - MAX_AGE), "coed": str(day)})
+    data = (await document(f"{FRED_URL}/graph/fredgraph.csv?{query}")).decode("utf-8-sig")
     rows = []
-    for row in root.xpath('//tr[td[@class="B6"] and td[@class="B3"]]'):
-        label = " ".join(row[0].text_content().split())
-        match = re.match(r"^(\d{4}) ([A-Z][a-z]{2})-\s*(\d{1,2}) to ", label)
-        if not match:
-            continue
-        monday = datetime.strptime(" ".join(match.groups()), "%Y %b %d").replace(tzinfo=EASTERN).date()
-        if not day - MAX_AGE - timedelta(days=7) <= monday <= day:
-            continue
-        for offset, cell in enumerate(row.xpath('./td[@class="B3"]')):
-            try:
-                rows.append((monday + timedelta(days=offset), number(cell.text_content())))
-            except InvalidOperation:
-                continue
+    for row in csv.DictReader(data.splitlines()):
+        value = row.get(series)
+        session = row.get("observation_date") or row.get("DATE")
+        if session and value and value != ".":
+            rows.append((date.fromisoformat(session), number(value)))
+    return rows
+
+
+async def eia_brent(day: date) -> list[MarketObservation]:
+    series = "DCOILBRENTEU"
     return close_quote(
-        rows,
+        await fred_rows(series, day),
         day,
         instrument="BRENT",
         label="Brent spot",
-        source="US EIA",
-        url=BRENT_URL,
+        source="US EIA via FRED",
+        url=f"{FRED_URL}/series/{series}",
         zone=ZoneInfo("Europe/London"),
         display_prefix="$",
-        session="Published spot assessment",
+        session="USD per barrel · Spot assessment",
     )
 
 
 async def fred_nikkei(day: date) -> list[MarketObservation]:
-    query = urlencode({"id": "NIKKEI225", "cosd": str(day - MAX_AGE), "coed": str(day)})
-    data = (await document(f"https://fred.stlouisfed.org/graph/fredgraph.csv?{query}")).decode("utf-8-sig")
-    rows = []
-    for row in csv.DictReader(data.splitlines()):
-        if not row.get("NIKKEI225") or row["NIKKEI225"] == ".":
+    series = "NIKKEI225"
+    return close_quote(
+        await fred_rows(series, day),
+        day,
+        instrument="NIKKEI",
+        label=MARKETS["NIKKEI"],
+        source="Nikkei via FRED",
+        url=f"{FRED_URL}/series/{series}",
+        zone=ZoneInfo("Asia/Tokyo"),
+    )
+
+
+async def nse_nifty(day: date) -> list[MarketObservation]:
+    for offset in range(MAX_AGE.days + 1):
+        observed = day - timedelta(days=offset)
+        url = f"{NIFTY_ARCHIVE}/ind_close_all_{observed:%d%m%Y}.csv"
+        try:
+            data = (await document(url)).decode("utf-8-sig")
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 404:
+                raise
             continue
-        session = row.get("observation_date") or row.get("DATE")
-        if session:
-            rows.append((date.fromisoformat(session), number(row["NIKKEI225"])))
+        for row in csv.DictReader(data.splitlines()):
+            if row.get("Index Name") != "Nifty 50" or row.get("Index Date") != f"{observed:%d-%m-%Y}":
+                continue
+            return close_quote(
+                [(observed, number(row["Closing Index Value"]))],
+                day,
+                instrument="NIFTY",
+                label=MARKETS["NIFTY"],
+                source="NSE India",
+                url=url,
+                zone=ZoneInfo("Asia/Kolkata"),
+                reported_change=number(row["Change(%)"]),
+            )
+    return []
+
+
+def nav_rows(workbook: bytes, symbol: str) -> list[tuple[date, Decimal]]:
+    # Read only the two expected parts, with a limit independent of the compressed download size.
+    with ZipFile(BytesIO(workbook)) as archive:
+        names = ("xl/sharedStrings.xml", "xl/worksheets/sheet1.xml")
+        if any(archive.getinfo(name).file_size > 3_000_000 for name in names):
+            raise ValueError("Oversized NAV workbook")
+        parser = etree.XMLParser(resolve_entities=False, no_network=True)
+        strings, sheet = (etree.fromstring(archive.read(name), parser) for name in names)
+
+    shared = ["".join(item.itertext()) for item in strings]
+    rows = []
+    header_seen = False
+    for row in sheet.xpath("x:sheetData/x:row", namespaces=SPREADSHEET_NS):
+        cells = row.xpath("x:c[position() <= 2]/x:v/text()", namespaces=SPREADSHEET_NS)
+        if len(cells) != 2:
+            continue
+        if row.get("r") == "2" and shared[int(cells[1])] != symbol:
+            raise ValueError("Unexpected NAV workbook ticker")
+        if not header_seen:
+            header_seen = all(cell.isdigit() for cell in cells) and [shared[int(cell)] for cell in cells] == [
+                "Date",
+                "NAV",
+            ]
+            continue
+        try:
+            observed = datetime.strptime(shared[int(cells[0])], "%d-%b-%Y").replace(tzinfo=EASTERN).date()
+            rows.append((observed, number(cells[1])))
+        except (IndexError, ValueError, InvalidOperation):
+            continue
+    return rows
+
+
+async def state_street_nav(day: date, symbol: str) -> list[MarketObservation]:
+    url = f"{SSGA_ARCHIVE}/navhist-us-en-{symbol.lower()}.xlsx"
+    return close_quote(
+        nav_rows(await document(url), symbol),
+        day,
+        instrument=symbol,
+        label=MARKETS[symbol],
+        source="State Street",
+        url=url,
+        zone=EASTERN,
+        display_prefix="$",
+        session="ETF NAV at close",
+    )
+
+
+async def invesco_qqq(day: date) -> list[MarketObservation]:
+    url = "https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasses/46090E103"
+    query = urlencode({"idType": "cusip", "productType": "ETF"})
+    data = json.loads(await document(f"{url}/prices?{query}&variationType=priceListing"), parse_float=Decimal)
+    if data.get("cusip") != "46090E103" or data.get("currency") != "USD":
+        return []
+    effective = date.fromisoformat(data["effectiveDate"])
+    rows = [(effective, number(str(data["nav"])))]
+    if effective > day:
+        history = json.loads(await document(f"{url}/navs?{query}"), parse_float=Decimal)
+        if history.get("cusip") != "46090E103" or history.get("currency") != "USD":
+            return []
+        navs = next((series["data"] for series in history["lineChartData"] if series["type"] == "NAV"), [])
+        # The chart carries the last NAV forward across non-trading days.
+        dated = sorted(
+            (
+                datetime.strptime(entry["date"], "%m/%d/%Y").replace(tzinfo=EASTERN).date(),
+                number(str(entry["value"])),
+            )
+            for entry in navs
+        )
+        rows = [current for previous, current in pairwise(dated) if previous[1] != current[1]]
     return close_quote(
         rows,
         day,
-        instrument="NIKKEI",
-        label="Nikkei 225",
-        source="Nikkei via FRED",
-        url=NIKKEI_SOURCE,
-        zone=ZoneInfo("Asia/Tokyo"),
+        instrument="QQQ",
+        label=MARKETS["QQQ"],
+        source="Invesco",
+        url="https://www.invesco.com/us/en/financial-products/etfs/invesco-qqq-trust-series-1.html",
+        zone=EASTERN,
+        display_prefix="$",
+        session="ETF NAV at close",
     )
 
 
@@ -321,14 +427,26 @@ async def nyse_holidays(day: date) -> list[RadarEvent]:
 
 
 async def collect_public(day: date) -> EditionInputs:
-    markets = (cboe_vix, twse_taiex, eia_brent, fred_nikkei, cbuae_usd)
-    calendars = (federal_reserve, nyse_holidays)
+    markets = (
+        ("cboe_vix", cboe_vix(day)),
+        ("twse_taiex", twse_taiex(day)),
+        ("eia_brent", eia_brent(day)),
+        ("fred_nikkei", fred_nikkei(day)),
+        ("cbuae_usd", cbuae_usd(day)),
+        ("nse_nifty", nse_nifty(day)),
+        ("invesco_qqq", invesco_qqq(day)),
+        ("state_street_spy", state_street_nav(day, "SPY")),
+        ("state_street_dia", state_street_nav(day, "DIA")),
+    )
+    calendars = (("federal_reserve", federal_reserve(day)), ("nyse_holidays", nyse_holidays(day)))
 
     async def collect(source: str, request: Awaitable) -> list:
         try:
             return await request
         except (
             KeyError,
+            IndexError,
+            BadZipFile,
             ValueError,
             TypeError,
             InvalidOperation,
@@ -339,9 +457,7 @@ async def collect_public(day: date) -> EditionInputs:
             log.warning("World Brief source %s failed (%s)", source, type(exc).__name__)
             return []
 
-    result = await asyncio.gather(
-        *(collect(source.__name__, source(day)) for source in (*markets, *calendars))
-    )
+    result = await asyncio.gather(*(collect(source, request) for source, request in (*markets, *calendars)))
     return EditionInputs(
         markets=[value for readings in result[: len(markets)] for value in readings],
         radar=[

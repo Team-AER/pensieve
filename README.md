@@ -194,10 +194,12 @@ before invitation. After polling, the World Brief's **Source health** shows the 
 article, last successful poll and any fetch errors. Recipients set their own passwords
 with a one-use activation link that expires in 48 hours.
 
-Built-in public readings use Cboe, Taiwan Stock Exchange, EIA, FRED/Nikkei and CBUAE.
-The radar reads the Federal Reserve and NYSE schedules. Sources preserve observation
-dates, with unavailable instruments shown explicitly. An operator can provide other
-licensed market series, or aviation and company calendars, through structured inputs.
+The market ticker uses Cboe, Taiwan Stock Exchange, FRED, NSE India, Invesco,
+State Street and CBUAE. The three US equity proxies show the ETFs' closing NAVs.
+The radar reads the Federal Reserve and NYSE schedules. The ticker shows each
+quote's observation date and source. The unavailable-quotes disclosure lists the
+remaining instruments. An operator can provide KOSPI, Fed decision odds, other
+licensed market series, or aviation and company calendars through structured inputs.
 A provider can
 serve the same format from `PENSIEVE_WORLD_BRIEF_INPUTS_URL`, with optional `{date}`
 substitution. To override it, store a dated file for one reader:

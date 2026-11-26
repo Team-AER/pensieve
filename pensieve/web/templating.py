@@ -31,7 +31,17 @@ CSRF_MAX_AGE_S = 60 * 60 * 24 * 7
 def _static_stamp() -> str:
     """Build stamp for cache busting: a short digest of the shell assets, computed once per process."""
     h = hashlib.sha1()
-    for name in ("app.css", "web.css", "fonts.css", "app.js", "reader.js", "sw.js", "manifest.webmanifest"):
+    for name in (
+        "app.css",
+        "web.css",
+        "fonts.css",
+        "world-brief.css",
+        "app.js",
+        "reader.js",
+        "market-ticker.js",
+        "sw.js",
+        "manifest.webmanifest",
+    ):
         try:
             h.update((STATIC_DIR / name).read_bytes())
         except OSError:
