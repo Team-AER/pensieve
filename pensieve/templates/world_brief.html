@@ -109,13 +109,17 @@
           {% for section in sections %}
           <section class="wb-section" id="{{ section.key }}" tabindex="-1" aria-labelledby="{{ section.key }}-title">
             <h2 id="{{ section.key }}-title">{{ section.label }}</h2>
-            {% for story in section.stories %}
-            <article class="wb-story" data-brief-chapter{% if story is sameas lead %} id="lead-story" tabindex="-1"{% endif %}>
-              <h3>{{ story.headline }}</h3>
-              <p class="wb-summary">{{ story.summary }}{% if story.secondary_only %} <span class="wb-secondary">Secondary coverage only</span>{% endif %}{{ citation_pills(story, 'summary') }}</p>
-              <p class="wb-why"><strong>Why it matters</strong> {{ story.why }}{{ citation_pills(story, 'why') }}</p>
-            </article>
-            {% endfor %}
+            <div class="wb-story-list">
+              {% for story in section.stories %}
+              <article class="wb-story" data-brief-chapter{% if story is sameas lead %} id="lead-story" tabindex="-1"{% endif %}>
+                <h3>{{ story.headline }}</h3>
+                <div class="wb-story-copy">
+                  <p class="wb-summary">{{ story.summary }}{% if story.secondary_only %} <span class="wb-secondary">Secondary coverage only</span>{% endif %}{{ citation_pills(story, 'summary') }}</p>
+                  <p class="wb-why"><strong>Why it matters</strong> {{ story.why }}{{ citation_pills(story, 'why') }}</p>
+                </div>
+              </article>
+              {% endfor %}
+            </div>
           </section>
           {% else %}
           <section class="card insight-card">{{ m.empty_state('No stories in this edition', 'Market and calendar information will appear when sources are available.', 'digest', ai=True) }}</section>

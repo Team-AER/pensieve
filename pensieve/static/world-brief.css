@@ -234,6 +234,30 @@
 .wb-feed-list li > a { font-size: var(--text-md); font-weight: 650; }
 .wb-feed-state { margin-inline-end: .25rem; color: var(--warn); font-weight: 650; }
 
+@media (min-width: 1200px) {
+  .wb {
+    --wb-desktop-columns: repeat(12, minmax(0, 1fr));
+    --wb-desktop-gutter: 1.5rem;
+    max-inline-size: 1440px;
+    padding-inline: clamp(2rem, 3.2vw, 3rem);
+  }
+  .wb-front { grid-template-columns: var(--wb-desktop-columns); }
+  .wb-lead { grid-column: span 7; }
+  .wb-quick { grid-column: span 5; }
+  .wb-quote-strip { grid-auto-columns: 20%; }
+  .wb-reading { max-inline-size: none; }
+  .wb-story-list { display: grid; grid-template-columns: var(--wb-desktop-columns); column-gap: var(--wb-desktop-gutter); }
+  .wb-story-list > .wb-story { grid-column: span 6; min-inline-size: 0; }
+  .wb-story-list:has(> :nth-child(3):last-child) > .wb-story { grid-column: span 4; }
+  .wb-story-list > .wb-story:only-child { grid-column: span 8; }
+  .wb-story h3 { text-wrap: pretty; }
+  .wb-transcript-text { max-inline-size: var(--measure); }
+
+  @supports (grid-template-rows: subgrid) {
+    .wb-story-list > .wb-story { display: grid; grid-template-rows: subgrid; grid-row: span 2; }
+  }
+}
+
 @media (max-width: 800px) {
   .wb-radar-days { grid-template-columns: repeat(min(2, var(--wb-radar-columns)), minmax(0, 1fr)); }
   .wb-radar-day:nth-child(odd) { padding-inline-start: 0; border-inline-start: 0; }
