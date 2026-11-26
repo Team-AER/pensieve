@@ -101,7 +101,22 @@
   .toolbar-more { display: none; }
   .article-head .btn-iconic:not([data-action="read"]) { width: 30px; padding: 0; }
   .article-head .btn-iconic:not([data-action="read"]) .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .toolbar-spacer { flex: 1; }
+  @media (min-width: 900px) {
+    .article-head #article-toolbar { container: article-toolbar / inline-size; }
+    @container article-toolbar (width < 900px) {
+      .toolbar > .btn { padding-inline: 8px; }
+      .toolbar > :is([data-action="open"], [data-action="unmerge"]) { width: 30px; padding: 0; }
+      .toolbar > :is([data-action="open"], [data-action="unmerge"]) .btn-label { display: none; }
+    }
+    @container article-toolbar (width < 680px) {
+      .toolbar > :is([data-action="reader"], [data-action="save-link"]) { width: 30px; padding: 0; }
+      .toolbar > :is([data-action="reader"], [data-action="save-link"]) .btn-label { display: none; }
+    }
+    @container article-toolbar (width < 555px) {
+      .toolbar > :is([data-action="read"], [data-action="summarize"], [data-action="chat"]) { width: 30px; padding: 0; }
+      .toolbar > :is([data-action="read"], [data-action="summarize"], [data-action="chat"]) .btn-label { display: none; }
+    }
+  }
   /* Reading settings popover ("Aa"): one segmented control per preference. */
   .reading-menu > summary { color: var(--ink-2); }
   .reading-menu[open] > summary { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
@@ -137,9 +152,9 @@
   .memory-note { flex-basis: 100%; font-size: var(--text-sm); }
   .ai-card { border: 1px solid var(--ai-line); background: var(--ai-soft); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--ink); }
   .ai-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--text-sm); }
-  .ai-summary p { margin: 0 0 6px; }
+  .ai-summary { display: grid; gap: 12px; }
   .ai-summary-bullets { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
-  .ai-summary-why { margin: 12px 0 0; color: var(--ink-2); }
+  .ai-summary-why { color: var(--ink-2); }
   .ai-summary-why .eyebrow { display: block; margin-bottom: 4px; }
   .ai-pending { animation: pulse 1.6s ease-in-out infinite; }
   .summary-slot:empty { display: none; }
@@ -467,7 +482,6 @@
     .article-head .toolbar > .btn[aria-pressed="true"] { color: var(--warn); background: transparent; }
     .article-head .toolbar > .btn-ai { color: var(--ai); }
     .toolbar-secondary { display: none !important; }
-    .toolbar-spacer { display: none; }
     .toolbar-error { display: none; }
     .toolbar-more { display: inline-block; }
     .article-foot { display: flex; gap: 8px; flex: 0 0 auto; padding: 8px 16px; border-top: 1px solid var(--line); background: var(--panel); }
