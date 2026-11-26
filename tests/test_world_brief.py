@@ -113,7 +113,23 @@ async def test_edition_uses_owned_evidence_and_keeps_market_and_calendar_inputs(
                     "timezone": "America/New_York",
                     "source": "Calendar",
                     "url": "https://calendar.example",
-                }
+                },
+                {
+                    "title": "Asia release",
+                    "starts_at": "2026-11-27T16:00:00+09:00",
+                    "timezone": "Asia/Seoul",
+                    "source": "Asia calendar",
+                    "url": "https://asia-calendar.example",
+                },
+                {
+                    "title": "Earlier notice",
+                    "starts_at": "2026-11-26T14:30:00+05:30",
+                    "timezone": "Asia/Kolkata",
+                    "status": "revised",
+                    "note": "The announcement was rescheduled.",
+                    "source": "Calendar",
+                    "url": "https://calendar.example",
+                },
             ],
         }
     )
@@ -123,7 +139,7 @@ async def test_edition_uses_owned_evidence_and_keeps_market_and_calendar_inputs(
     assert len(body["stories"]) == 1 and body["stories"][0]["sources"][0]["title"] == "Science"
     assert body["stories"][0]["citations"] == {"takeaway": [1], "summary": [1], "why": [], "narration": [1]}
     assert body["markets"][0]["alternatives"][0]["display_value"] == "−2%"
-    assert body["radar"][0]["date"] == "2026-11-27"
+    assert [event["date"] for event in body["radar"]] == ["2026-11-26", "2026-11-27", "2026-11-27"]
 
     await login(client, user)
     response = await client.get("/insights/world-brief?edition=2026-11-20")
@@ -134,6 +150,18 @@ async def test_edition_uses_owned_evidence_and_keeps_market_and_calendar_inputs(
     assert '<p class="wb-edition-scope chip">Edition scope <strong>Spectacular</strong></p>' in response.text
     assert 'aria-label="Market quotes"' in response.text and "Unavailable quotes (10)" in response.text
     page = html.fromstring(response.text)
+    agenda = page.xpath("//ol[@class='wb-radar-days']/li")
+    assert [day.xpath("./time/@datetime") for day in agenda] == [["2026-11-26"], ["2026-11-27"]]
+    assert [day.xpath("./ul/li/strong/text()") for day in agenda] == [
+        ["Earlier notice"], ["Asia release", "Release next Friday"],
+    ]
+    assert agenda[0].xpath(".//span[@class='wb-radar-status']/text()") == ["Revised"]
+    assert agenda[0].xpath(".//p[@class='wb-radar-note']/text()") == ["The announcement was rescheduled."]
+    assert agenda[1].xpath(".//div[@class='wb-radar-meta']/time/text()") == ["16:00 KST", "09:00 EST"]
+    assert page.xpath("//section[@id='radar']/preceding-sibling::div//section[@id='brief-audio']")
+    assert page.xpath("//footer[@class='wb-edition-footer']//form/@action") == [
+        "/insights/world-brief/schedule", "/insights/world-brief/generate",
+    ]
     for paragraph in ("p[@class='wb-lead-deck']", "p[@class='wb-summary']",
                       "aside[@class='wb-quick']//li", "div[@data-brief-transcript-chapter]/p"):
         links = page.xpath(f"//{paragraph}//a[@class='wb-citation']")

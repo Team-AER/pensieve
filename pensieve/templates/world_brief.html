@@ -105,8 +105,7 @@
       </section>
       {% endif %}
 
-      <div class="wb-columns">
-        <div class="wb-articles">
+      <div class="wb-reading">
           {% for section in sections %}
           <section class="wb-section" id="{{ section.key }}" tabindex="-1" aria-labelledby="{{ section.key }}-title">
             <h2 id="{{ section.key }}-title">{{ section.label }}</h2>
@@ -121,75 +120,113 @@
           {% else %}
           <section class="card insight-card">{{ m.empty_state('No stories in this edition', 'Market and calendar information will appear when sources are available.', 'digest', ai=True) }}</section>
           {% endfor %}
-        </div>
-
-        <section class="wb-radar" id="radar" tabindex="-1" aria-labelledby="radar-title">
-          <h2 id="radar-title">On the Radar</h2>
-          <p class="wb-radar-caption">Next seven days</p>
-          {% if brief.radar %}
-          <ol>{% for event in brief.radar %}
-            <li>
-              <time datetime="{{ event.starts_at }}">{{ event.date }}{% if event.time_label %} · {{ event.time_label }}{% endif %}</time>
-              <strong>{{ event.title }}</strong>
-              {% if event.status != 'scheduled' %}<span>{{ event.status|capitalize }}</span>{% endif %}
-              {% if event.note %}<p>{{ event.note }}</p>{% endif %}
-              <a href="{{ event.url }}" hx-boost="false" rel="noreferrer">{{ event.source }}</a>
-            </li>
-          {% endfor %}</ol>
-          {% else %}
-          <p>No sourced events in this window.</p>
-          {% endif %}
+        {% if transcript %}
+        <section class="wb-audio" id="brief-audio" aria-label="Transcript">
+          <details class="wb-transcript">
+            <summary class="btn btn-ghost">
+              {{ m.icon('reader', 16) }} Read the transcript
+              <span class="muted small">{{ transcript|length }} {{ 'chapter' if transcript|length == 1 else 'chapters' }}</span>
+              {{ m.icon('chevron-down', 14) }}
+            </summary>
+            <div class="wb-transcript-text wb-reveal">
+              {% for story in transcript %}
+              <div data-brief-transcript-chapter><strong>{{ story.headline }}</strong><p>{{ story.narration }}{{ citation_pills(story, 'narration') }}</p></div>
+              {% endfor %}
+            </div>
+          </details>
         </section>
+        {% endif %}
       </div>
 
-      {% if has_transcript %}
-      <section class="wb-audio" id="brief-audio" aria-label="Transcript">
-        <details class="wb-transcript">
-          <summary class="btn btn-ghost">Read the transcript {{ m.icon('chevron-down', 14) }}</summary>
-          <div class="wb-transcript-text wb-reveal">
-          {% for section in sections %}{% for story in section.stories if story.narration %}
-          <div data-brief-transcript-chapter><strong>{{ story.headline }}</strong><p>{{ story.narration }}{{ citation_pills(story, 'narration') }}</p></div>
-          {% endfor %}{% endfor %}
-          </div>
-        </details>
+      <section class="wb-radar" id="radar" tabindex="-1" aria-labelledby="radar-title">
+        <header class="wb-radar-header">
+          <h2 id="radar-title">On the Radar</h2>
+          <p class="wb-radar-caption">Next seven days</p>
+        </header>
+        {% if radar_days %}
+        <ol class="wb-radar-days" style="--wb-radar-columns: {{ [radar_days|length, 4]|min }}">
+          {% for day, events in radar_days %}
+          <li class="wb-radar-day">
+            <time class="wb-radar-date" datetime="{{ day.isoformat() }}" aria-label="{{ day.strftime('%A') }}, {{ day.day }} {{ day.strftime('%B') }}">
+              <span class="wb-radar-weekday">{{ day.strftime('%a') }}</span>
+              <span class="wb-radar-number">{{ day.day }}</span>
+              <span class="wb-radar-month">{{ day.strftime('%b') }}</span>
+            </time>
+            <ul class="wb-radar-events">
+              {% for event in events %}
+              <li>
+                <strong>{{ event.title }}</strong>
+                {% if event.note %}<p class="wb-radar-note">{{ event.note }}</p>{% endif %}
+                <div class="wb-radar-meta">
+                  {% if event.time_label %}<time datetime="{{ event.starts_at }}">{{ event.time_label }}</time><span aria-hidden="true">·</span>{% endif %}
+                  <a href="{{ event.url }}" hx-boost="false" rel="noreferrer">{{ event.source }}</a>
+                  {% if event.status != 'scheduled' %}<span class="wb-radar-status">{{ event.status|capitalize }}</span>{% endif %}
+                </div>
+              </li>
+              {% endfor %}
+            </ul>
+          </li>
+          {% endfor %}
+        </ol>
+        {% else %}
+        <p class="wb-radar-empty">No sourced events in this window.</p>
+        {% endif %}
       </section>
-      {% endif %}
-      {% if brief.coverage %}<p class="wb-coverage">{{ brief.coverage }}</p>{% endif %}
-      {% if brief.timezone %}<p class="wb-coverage">Edition time zone {{ brief.timezone|replace('_', ' ') }}</p>{% endif %}
     {% else %}
       <section class="card insight-card">
         {{ m.empty_state('No edition yet', 'Generate today’s edition when your feeds have stories.' if can_generate else 'Daily editions will appear here when they are available.', 'digest', ai=True) }}
       </section>
     {% endif %}
-    {% if source_health %}
-    <details class="wb-source-health">
-      <summary>Source health</summary>
-      <ul>
-        {% for source in source_health %}
-        <li>
-          <a href="{{ source.preview_url }}">{{ source.title }}</a>
-          <span>{% if source.paused %}Paused{% elif source.success %}Last successful poll {{ source.success|timeago }}{% else %}Waiting for first successful poll{% endif %}</span>
-          {% if source.latest %}<span>Latest article {{ source.latest|timeago }}</span>{% endif %}
-          {% if source.error %}<span>{{ source.error }}</span>{% endif %}
-        </li>
-        {% endfor %}
-      </ul>
-    </details>
-    {% endif %}
-    {% if can_generate %}
-    <div class="wb-edition-actions">
-      {% if queued %}<p role="status">Generation queued. Return here when the edition is ready.</p>{% endif %}
-      <form action="/insights/world-brief/generate" method="post" hx-boost="false">
-        {{ m.csrf_field(csrf_token) }}
-        <button class="btn" type="submit">Generate today’s edition</button>
-      </form>
-      <form action="/insights/world-brief/schedule" method="post" hx-boost="false">
-        {{ m.csrf_field(csrf_token) }}
-        <input type="hidden" name="enabled" value="{{ 'false' if scheduled else 'true' }}">
-        <button class="btn" type="submit">{{ 'Pause daily editions' if scheduled else 'Schedule daily editions' }}</button>
-        {% if scheduled %}<span>{{ schedule_time }}</span>{% endif %}
-      </form>
-    </div>
+    {% if can_generate or source_health or brief.coverage or brief.timezone %}
+    <footer class="wb-edition-footer" aria-label="Edition tools">
+      {% if brief.coverage %}<p class="wb-coverage">{{ brief.coverage }}</p>{% endif %}
+      {% if can_generate or brief.timezone %}
+      <div class="wb-edition-toolbar">
+        <div>
+          {% if can_generate %}
+          <p class="wb-schedule-status">{% if scheduled %}Daily editions on · {{ schedule_time }}{% else %}Daily editions off{% endif %}</p>
+          {% endif %}
+          {% if brief.timezone %}<p class="muted small">Edition time zone · {{ brief.timezone|replace('_', ' ') }}</p>{% endif %}
+        </div>
+        {% if can_generate %}
+        <div class="wb-edition-actions">
+          <form action="/insights/world-brief/schedule" method="post" hx-boost="false">
+            {{ m.csrf_field(csrf_token) }}
+            <input type="hidden" name="enabled" value="{{ 'false' if scheduled else 'true' }}">
+            <button class="btn" type="submit">{{ 'Pause daily editions' if scheduled else 'Schedule daily editions' }}</button>
+          </form>
+          <form action="/insights/world-brief/generate" method="post" hx-boost="false">
+            {{ m.csrf_field(csrf_token) }}
+            <button class="btn wb-generate" type="submit">Generate today’s edition</button>
+          </form>
+        </div>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% if can_generate and queued %}<p class="wb-queued small" role="status">Generation queued. Return here when the edition is ready.</p>{% endif %}
+      {% if source_health %}
+      <details class="wb-source-health">
+        <summary class="btn btn-ghost">
+          {{ m.icon('chart', 16) }} Source health
+          <span class="muted small">{{ source_health|length }} {{ 'feed' if source_health|length == 1 else 'feeds' }}</span>
+          {{ m.icon('chevron-down', 14) }}
+        </summary>
+        <ul class="wb-feed-list wb-reveal">
+          {% for source in source_health %}
+          <li>
+            <a href="{{ source.preview_url }}">{{ source.title }}</a>
+            <p class="muted small">
+              {% if source.paused %}<span class="wb-feed-state">Paused</span>{% elif source.error %}<span class="wb-feed-state">Poll failed</span>{% endif %}
+              {% if source.success %}Last successful poll {{ source.success|timeago }}{% elif not source.paused and not source.error %}Waiting for first successful poll{% endif %}
+            </p>
+            {% if source.latest %}<p class="muted small">Latest article {{ source.latest|timeago }}</p>{% endif %}
+            {% if source.error %}<p class="muted small">{{ source.error }}</p>{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+    </footer>
     {% endif %}
   </main>
   {{ shell.tabbar('insights') }}

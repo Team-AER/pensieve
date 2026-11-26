@@ -87,6 +87,11 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
         for key, title in SECTIONS.items()
         if (grouped := [story for story in stories if story["section"] == key])
     ]
+    transcript = [story for section in sections for story in section["stories"] if story["narration"]]
+    radar_days: dict[date, list[dict]] = {}
+    for event in body.get("radar", []):
+        event_date = date.fromisoformat(event.get("date") or event["starts_at"][:10])
+        radar_days.setdefault(event_date, []).append(event)
     markets = []
     unavailable_quotes = []
     for quote in body.get("markets", []):
@@ -141,13 +146,14 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
             "lead": lead,
             "quick_read": stories[:3],
             "sections": sections,
+            "radar_days": sorted(radar_days.items()),
             "quotes": markets,
             "unavailable_quotes": unavailable_quotes,
             "audio_edition": selected if server_audio else None,
             "audio_chapters": len(brief_audio.chapter_texts(selected)) if server_audio else 0,
             "audio_voice": voice,
             "speech_revision": brief_audio.audio_revision(selected) if server_audio else "",
-            "has_transcript": any(story["narration"] for story in stories),
+            "transcript": transcript,
             "source_health": source_health,
             "can_generate": ai_on(user),
             "scheduled": bool((user.settings or {}).get("world_brief_schedule")),
