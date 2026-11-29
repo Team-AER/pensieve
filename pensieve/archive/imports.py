@@ -35,7 +35,8 @@ def _epoch(value: str | None) -> float | None:
         return n / 1000 if n > 10_000_000_000 else float(n)
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%d"):
         try:
-            parsed = datetime.strptime(value, fmt)  # noqa: DTZ007 - naive export times are taken as UTC below
+            # DTZ007 is not enabled; naive export times are taken as UTC below.
+            parsed = datetime.strptime(value, fmt)
             return (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).timestamp()
         except ValueError:
             continue

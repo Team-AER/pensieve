@@ -1,7 +1,7 @@
 # Headless Chromium for page captures, driven over the Playwright protocol by `worker-capture`.
 # Keep the tag in step with the `playwright` pin in pyproject.toml (client and server versions must match).
-FROM mcr.microsoft.com/playwright:v1.63.0-noble
-RUN npm install -g playwright@1.63.0 && npm cache clean --force
+FROM mcr.microsoft.com/playwright:v1.65.1-noble
+RUN npm install -g playwright@1.65.1 && npm cache clean --force
 USER pwuser
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
