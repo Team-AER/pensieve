@@ -18,33 +18,33 @@ classifiers = [
   "Topic :: Internet :: WWW/HTTP",
 ]
 dependencies = [
-    "sentry-sdk>=2.75,<3",
-  "fastapi>=0.163.0",
-  "uvicorn[standard]>=0.54.0",
+    "sentry-sdk>=3.0.2,<4",
+  "fastapi>=0.165.1",
+  "uvicorn[standard]>=0.55.0",
   "jinja2>=3.1.6",
-  "python-multipart>=0.0.33",
+  "python-multipart>=0.0.34",
   "itsdangerous>=2.2",
-  "sqlalchemy[asyncio]>=2.1.8",
+  "sqlalchemy[asyncio]>=2.1.10",
   "asyncpg>=0.32.0",
   "alembic>=1.20.1",
   "pgvector>=0.5.1",
-  "pydantic>=2.14.3",
-  "pydantic-settings>=2.16.3",
+  "pydantic>=2.14.4",
+  "pydantic-settings>=2.16.4",
   # arq 0.28 pins redis>=4.2,<6, so the redis 8.x line can't be taken until arq
   # raises that ceiling.
-  "redis>=5.0,<6",
+  "redis>=8.2.0,<9",
   "arq>=0.28.0",
-  "httpx>=0.28.1",
+  "httpx>=0.29.0",
   "feedparser>=6.0.14",
-  "trafilatura>=2.3.1",
+  "trafilatura>=2.4.0",
   "bleach>=6.4.0",
   "argon2-cffi>=25.1.0",
   # aiobotocore (S3 client for attachment capture) pins python-dateutil<3.0.0,
   # so the 4.x line cannot be taken until upstream relaxes that constraint.
-  "python-dateutil>=2.9.0.post0,<3.0.0",
-  "lxml>=6.1.3",
+  "python-dateutil>=4.0.0,<5.0.0",
+  "lxml>=6.2.1",
   "aiobotocore>=3.10.0",
-  "pypdf>=7.1.0",
+  "pypdf>=7.2.0",
 ]
 
 [project.urls]
@@ -57,15 +57,15 @@ Source = "https://github.com/Team-AER/pensieve"
 dev = [
   "pytest>=9.2.0",
   "pytest-asyncio>=1.5.0",
-  "httpx>=0.28.1",
+  "httpx>=0.29.0",
   "respx>=0.23.1",
-  "ruff>=0.17.5",
+  "ruff>=0.17.6",
 ]
 capture = [
     # Keep in step with mcr.microsoft.com/playwright in deploy/browser/Dockerfile.
     # 1.65.2 ships on PyPI but has no matching Playwright server image, so 1.65.1 is the
     # newest release whose client and server versions line up.
-    "playwright==1.65.1",
+    "playwright==1.65.3",
 ]
 
 [build-system]
