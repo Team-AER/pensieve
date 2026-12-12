@@ -437,6 +437,39 @@ async def ai_tags_for(
     return {item_id: list(tags or []) for item_id, tags in rows}
 
 
+@dataclass
+class ItemAIRow:
+    """The parts of a user's ``item_ai`` row a sync payload carries (tags, confidences and the summary)."""
+
+    tags: list[str]
+    confidences: dict
+    summary: str | None
+    model: str
+    generated_at: datetime | None
+
+
+async def item_ai_for(
+    session: AsyncSession, user_id: uuid.UUID, item_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, ItemAIRow]:
+    """``item_ai`` rows of ``user_id`` for a page of items, in one query (no per-item lookups)."""
+    if not item_ids:
+        return {}
+    rows = await session.execute(
+        select(
+            ItemAI.item_id,
+            ItemAI.tags,
+            ItemAI.confidences,
+            ItemAI.summary,
+            ItemAI.model,
+            ItemAI.generated_at,
+        ).where(ItemAI.user_id == user_id, ItemAI.item_id.in_(item_ids))
+    )
+    return {
+        item_id: ItemAIRow(list(tags or []), dict(confidences or {}), summary, model or "", generated_at)
+        for item_id, tags, confidences, summary, model, generated_at in rows
+    }
+
+
 # ---------------------------------------------------------------------------
 # Unread counts
 # ---------------------------------------------------------------------------
@@ -623,6 +656,7 @@ __all__ = [
     "STREAM_STARRED",
     "DbSession",
     "FeedUnread",
+    "ItemAIRow",
     "ReaderUser",
     "Stream",
     "StreamPage",
@@ -636,6 +670,7 @@ __all__ = [
     "from_usec",
     "get_or_create_folder",
     "greader_user",
+    "item_ai_for",
     "item_hex_id",
     "item_long_id",
     "item_tag_id",
