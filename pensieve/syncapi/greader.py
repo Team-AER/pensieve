@@ -10,7 +10,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import math
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -22,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pensieve import subscriptions
 from pensieve.auth import hash_api_token, user_from_api_token, verify_password
 from pensieve.config import get_settings
+from pensieve.fetch.parse import html_to_text
 from pensieve.models import FEED_KIND_SAVED, ApiToken, Feed, Folder, Item, ItemAI, ItemState, Tag, User
 from pensieve.subscriptions import followed
 from pensieve.syncapi import router
@@ -31,10 +34,10 @@ from pensieve.syncapi.common import (
     STREAM_READING_LIST,
     STREAM_STARRED,
     DbSession,
+    ItemAIRow,
     ReaderUser,
     Stream,
     StreamPage,
-    ai_tags_for,
     edit_tags,
     feed_by_ref,
     feed_stream_id,
@@ -42,6 +45,7 @@ from pensieve.syncapi.common import (
     folder_by_name,
     folder_map,
     get_or_create_folder,
+    item_ai_for,
     item_long_id,
     item_tag_id,
     items_by_long_ids,
@@ -67,6 +71,10 @@ MAX_ID_ITEMS = 10_000
 DEFAULT_N = 20
 PASSWORD_TOKEN_LABEL = "Google Reader client"
 CLIENT_TOKEN_REUSE = timedelta(days=30)
+# The extracted Reader page rides along only when it carries meaningfully more text than the feed did.
+READER_MIN_EXTRA_CHARS = 200
+READER_MIN_RATIO = 1.5
+READER_PREFIX_FACTOR = 8  # HTML chars per needed text char examined before converting the whole page
 
 log = logging.getLogger(__name__)
 greader_router = APIRouter(tags=["greader"])
@@ -548,13 +556,96 @@ def _paging(params, maximum: int) -> dict:
     }
 
 
+SummaryParser = Callable[[str | None], dict]
+
+
+def _summary_parser() -> SummaryParser | None:
+    """The web package's parser of ``insights.render_summary`` markdown, so sync clients split a summary into
+    bullets and why-it-matters exactly as the Reader and the paper do."""
+    try:
+        from pensieve.web.templating import summary_blocks
+    except ImportError:  # web package absent
+        return None
+    return summary_blocks
+
+
+def _summary_ext(ai: ItemAIRow, parse: SummaryParser | None) -> dict | None:
+    if parse is None or not (ai.summary or "").strip():
+        return None
+    blocks = parse(ai.summary)
+    bullets = [b for b in (str(x).strip() for x in blocks.get("bullets") or []) if b]
+    if not bullets:
+        return None
+    summary: dict = {"bullets": bullets}
+    why = str(blocks.get("why") or "").strip()
+    if why:
+        summary["whyItMatters"] = why
+    if ai.model:
+        summary["model"] = ai.model
+    if ai.generated_at is not None:
+        summary["generatedAt"] = to_sec(ai.generated_at)
+    return summary
+
+
+def _confidence(value: object) -> float:
+    try:
+        conf = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 1.0
+    return 1.0 if math.isnan(conf) else min(1.0, max(0.0, conf))
+
+
+def _reader_ext(item: Item) -> str | None:
+    """``item.reader_html`` (sanitised when stored; the web Reader view renders it as-is) when its text is at
+    least READER_MIN_EXTRA_CHARS longer and READER_MIN_RATIO times the feed's own text."""
+    reader = item.reader_html
+    if not reader:
+        return None
+    feed_len = len(item.content_text or html_to_text(item.content_html))
+    needed = max(feed_len + READER_MIN_EXTRA_CHARS, feed_len * READER_MIN_RATIO)
+    return reader if _text_at_least(reader, needed) else None
+
+
+def _text_at_least(html: str, needed: float) -> bool:
+    """Whether ``html_to_text(html)`` has at least ``needed`` characters, without converting a whole long
+    page when its beginning already settles it (a stream page can carry 1000 Reader pages)."""
+    # Plain text is never longer than its HTML, so a short page is rejected without parsing it.
+    if len(html) < needed:
+        return False
+    window = int(needed * READER_PREFIX_FACTOR) + 1024
+    if window < len(html):
+        # Cut after a tag so no half tag or entity is counted; stored HTML is sanitised (no script bodies),
+        # so the text of a prefix is a prefix of the text.
+        cut = html.rfind(">", 0, window) + 1
+        if cut and len(html_to_text(html[:cut])) >= needed:
+            return True
+    return len(html_to_text(html)) >= needed
+
+
+def _pensieve_ext(item: Item, ai: ItemAIRow | None, parse: SummaryParser | None) -> dict:
+    """Non-standard ``pensieve`` object (other GReader clients ignore unknown keys); only keys with data."""
+    ext: dict = {}
+    if ai is not None:
+        summary = _summary_ext(ai, parse)
+        if summary:
+            ext["summary"] = summary
+        if ai.tags:
+            ext["tags"] = [{"name": t, "confidence": _confidence(ai.confidences.get(t))} for t in ai.tags]
+    reader = _reader_ext(item)
+    if reader:
+        ext["readerHtml"] = reader
+    return ext
+
+
 def _item_json(
     item: Item,
     feed: Feed,
     state: ItemState | None,
     folders: dict[uuid.UUID, Folder],
-    ai_tags: list[str],
+    ai: ItemAIRow | None = None,
+    parse: SummaryParser | None = None,
 ) -> dict:
+    ai_tags = ai.tags if ai is not None else []
     categories = [STREAM_READING_LIST]
     if state is not None and state.is_read:
         categories.append("user/-/state/com.google/read")
@@ -587,17 +678,21 @@ def _item_json(
         payload["author"] = item.author
     if item.enclosure_url:
         payload["enclosure"] = [{"href": item.enclosure_url, "type": item.enclosure_type or ""}]
+    ext = _pensieve_ext(item, ai, parse)
+    if ext:
+        payload["pensieve"] = ext
     return payload
 
 
 async def _contents_payload(session: AsyncSession, user: User, stream_id: str, page) -> dict:
     folders = await folder_map(session, user.id)
-    ai_tags = await ai_tags_for(session, user.id, [item.id for item, _, _ in page.rows])
+    ai_rows = await item_ai_for(session, user.id, [item.id for item, _, _ in page.rows])
+    parse = _summary_parser()
     payload = {
         "id": stream_id,
         "updated": to_sec(datetime.now(UTC)),
         "items": [
-            _item_json(item, feed, state, folders, ai_tags.get(item.id, []))
+            _item_json(item, feed, state, folders, ai_rows.get(item.id), parse)
             for item, feed, state in page.rows
         ],
     }
