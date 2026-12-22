@@ -1,0 +1,7 @@
+{# The written briefings sit beside Today; ``brief_kind`` marks the open one. #}
+<nav class="seg briefings" aria-label="Briefings" hx-boost="false">
+  <a class="seg-btn" href="/">Today</a>
+  {% for value, label, href in [('daily', 'Digest', '/insights/digest'), ('weekly', 'Weekly review', '/insights/weekly'), ('world', 'World Brief', '/insights/world-brief')] %}
+  <a class="seg-btn{% if brief_kind == value %} on{% endif %}" href="{{ href }}"{% if brief_kind == value %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>

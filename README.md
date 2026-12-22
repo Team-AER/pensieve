@@ -13,26 +13,28 @@ sync, and optional local AI without sending their reading history to a hosted mo
 It provides a responsive web and installable PWA interface, Google Reader and Fever-compatible APIs,
 OPML import/export, full-text search, reader mode, rules, folders, tags, and household accounts. Connect
 an OpenAI-compatible local gateway to add automatic categorization, story clustering, summaries written as
-items arrive, reader memory, a daily paper (every story of the day in sections, one row per story however
-many sources ran it, compiled without a model call) and analytics insights—or disable AI and use Pensieve as
+items arrive, reader memory, a Today page (every story of the day in sections, one row per story however
+many sources ran it, compiled without a model call) and a daily digest—or disable AI and use Pensieve as
 a straightforward feed reader.
 
 ## The product experience
 
 The branded sign-in page introduces Pensieve with its own mark, orbital artwork and a split-panel layout.
-On a fresh install, it becomes a first-account setup screen. New accounts start at **Manage → Feeds** to
-subscribe to a site or import OPML; returning readers open their feed view. The product is an authenticated
+On a fresh install, it becomes a first-account setup screen. New accounts start at **Settings → Feeds** to
+subscribe to a site or import OPML; returning readers open **Today**. The product is an authenticated
 reader, with its welcome experience integrated into sign-in and setup.
 
 The [Pensieve landing page](https://aer.app/pensieve/) showcases its daily paper, reader memory,
 client sync and save-for-later archive. Its illustrated reader uses sample stories to demonstrate the
 three-pane layout; deploy your own instance using the steps below.
 
-Inside the app, **Reader**, **Search**, **Insights** and **Manage** connect everyday reading, saved pages,
-feed administration and optional AI. See the [product guide](docs/product-guide.md) for a walkthrough.
+Inside the app one sidebar holds **Today**, **Unread**, **Starred**, **Saved**, **Search and ask**, your folders
+and **Settings**. Opening a story folds the page into a list beside it. See the [product guide](docs/product-guide.md) for a walkthrough.
 
 ## Highlights
 
+- **Today** as the home page: a front page and your sections, with read stories dimmed in place and Undo for
+  every mark-read. With AI off, home is **Unread**
 - Fast three-pane reader with draggable pane borders, a three-way unread / all / read filter on every view, keyboard shortcuts, mobile navigation, themes, per-account reading settings (text size, font, line height, width, alignment), and offline app shell
 - Feed discovery, conditional fetches, reader mode, favicon caching, OPML import/export, and adaptive polling.
   Reader view opens by itself for feeds that carry only a link, while comics, photo and video posts are shown
@@ -44,10 +46,10 @@ feed administration and optional AI. See the [product guide](docs/product-guide.
   (searchable, and what the AI reads), a static offline copy with its images, a full-page screenshot and the
   original HTML, in an S3 object store (Garage). Starred feed items are archived the same way. Pocket,
   Instapaper and bookmark exports import in the background
-- **Ask about any article**: a chat under the article (reader or paper) grounded in its text. When the article
+- **Ask about any article**: a chat under the article grounded in its text. When the article
   leaves something out, the model plans a few web searches through the bundled SearXNG, reads the pages it finds
   and answers with numbered sources; follow-ups keep the thread and its sources. Web search is a per-question toggle.
-- Optional local-model workflows with configurable models and reasoning effort; summaries retry on their own (a half-hourly sweep re-queues what the eager job missed), and the paper learns from "more like this" / "less" and from your notes on a why-it-matters
+- Optional local-model workflows with configurable models and reasoning effort; summaries retry on their own (a half-hourly sweep re-queues what the eager job missed), and Today learns from "more like this" / "less" and from your notes on a why-it-matters
 - PostgreSQL + pgvector storage, Redis/ARQ jobs, Alembic migrations, and Docker Compose deployment
 - SSRF protections, CSRF protection, Argon2 password hashing, rate limiting, and secure proxy headers
 
@@ -107,7 +109,7 @@ All application settings use the `PENSIEVE_` prefix. The most important values a
 | `PENSIEVE_LLM_API_KEY` | Gateway API key, if required |
 | `PENSIEVE_LLM_CATALOG_URL` | Optional endpoint used to populate model choices |
 | `PENSIEVE_TIMEZONE` | IANA timezone for scheduled insights |
-| `PENSIEVE_LLM_FAST_CONCURRENCY`, `PENSIEVE_LLM_LONG_CONCURRENCY`, `PENSIEVE_AI_MAX_JOBS` | Requests in flight per model and AI jobs at once (default 2 each); the Gateway card on Manage → AI and memory overrides them live |
+| `PENSIEVE_LLM_FAST_CONCURRENCY`, `PENSIEVE_LLM_LONG_CONCURRENCY`, `PENSIEVE_AI_MAX_JOBS` | Requests in flight per model and AI jobs at once (default 2 each); the Gateway card on Settings → AI and memory overrides them live |
 | `PENSIEVE_GARAGE_RPC_SECRET`, `PENSIEVE_GARAGE_ADMIN_TOKEN` | Secrets of the bundled Garage object store |
 | `PENSIEVE_S3_ACCESS_KEY`, `PENSIEVE_S3_SECRET_KEY` | The archive's bucket credentials; `storage-init` imports them into Garage on every start |
 | `PENSIEVE_GARAGE_CAPACITY_GB` | Size the Garage node advertises (default 200) |
@@ -183,10 +185,10 @@ database and Redis ports only on loopback through `docker-compose.dev.yaml`.
 
 ## Daily World Brief
 
-Open **Insights → World Brief** to browse dated editions, listen to a chapter,
+Open the briefings menu (the clock) on **Today**, then **World Brief**, to browse dated editions, listen to a chapter,
 or generate today's edition. Readers can opt in to daily generation at their digest time.
-The worker uses the configured long model and the reader's subscribed items. The paper
-and analytics digest have their own controls and history.
+The worker uses the configured long model and the reader's subscribed items. Today
+and the daily digest have their own controls and history.
 
 Household admins can assign the **Daily World Brief** source bundle on invitation or add it
 to an existing user. Already subscribed URLs are skipped. The source list is previewable

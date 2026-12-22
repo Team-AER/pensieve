@@ -1,0 +1,54 @@
+{% extends layout|default("manage/layout.html") %}
+{% import "_macros.html" as m %}
+{# Feeds in the settings panel: what needs a decision first, then every feed under its folder by how often it is
+   opened. The full table (health, polling, unfollowed feeds) is one link away. #}
+{% block content %}
+{% set waiting = rows|selectattr('folder_name', 'none')|list %}
+{% set suggested = waiting|selectattr('suggested_name')|list %}
+{% set failing = rows|selectattr('dot', 'equalto', 'dot-bad')|list %}
+{% macro feed_name(r) %}<img class="favicon" src="/favicons/{{ r.feed.id }}" alt="" width="18" height="18" loading="lazy"><a class="plain ellipsis" href="/reader/feed/{{ r.feed.id }}">{{ r.feed.title or r.feed.url }}</a>{% endmacro %}
+{% if noisy %}
+<section class="attention" aria-labelledby="noisy-h">
+  <h3 id="noisy-h">{{ noisy.feed.title or noisy.feed.url }} is {{ noisy.percent }}% of what you have left</h3>
+  <p class="muted">A daily limit keeps its best stories in Today; the rest stay in Unread.</p>
+  <div class="row wrap">
+    <form class="row" method="post" action="/insights/paper/mute-feed">{{ m.csrf_field(csrf_token) }}<input type="hidden" name="feed_id" value="{{ noisy.feed.id }}">
+      <label class="small" for="noisy-limit">Stories a day</label><input class="input input-sm noisy-limit" id="noisy-limit" type="number" name="limit" min="0" max="50" value="{{ noisy.limit if noisy.limit is not none else 5 }}" required>
+      <button class="btn btn-primary" type="submit">{{ 'Change limit' if noisy.limit is not none else 'Set limit' }}</button></form>
+    <form method="post" action="/insights/paper/mute-feed">{{ m.csrf_field(csrf_token) }}<input type="hidden" name="feed_id" value="{{ noisy.feed.id }}"><button class="btn" type="submit" title="Keep it out of Today; it stays in Unread">Mute</button></form>
+  </div>
+</section>
+{% endif %}
+{% if failing %}
+<section aria-labelledby="failing-h">
+  <h3 class="settings-group" id="failing-h">Not updating</h3>
+  {% for r in failing %}<div class="feed-row">{{ feed_name(r) }}<span class="faint small ellipsis" title="{{ r.health }}">{{ r.health|truncate(28) }}</span>
+    <form method="post" action="/manage/feeds/{{ r.feed.id }}/refresh">{{ m.csrf_field(csrf_token) }}<button class="btn btn-sm" type="submit">Try again</button></form></div>{% endfor %}
+</section>
+{% endif %}
+{% if waiting %}
+<section aria-labelledby="waiting-h">
+  <div class="row settings-group-row"><h3 class="settings-group grow" id="waiting-h">Waiting for a folder</h3>
+  {% if suggested|length > 1 %}<form method="post" action="/manage/feeds/accept-suggestions">{{ m.csrf_field(csrf_token) }}<button class="btn-link small" type="submit">File all as suggested</button></form>{% endif %}</div>
+  {% for r in waiting %}<div class="feed-row">{{ feed_name(r) }}
+    <form class="row" method="post" action="/manage/feeds/{{ r.feed.id }}/{{ 'accept-suggestion' if r.suggested_name else 'move' }}">{{ m.csrf_field(csrf_token) }}
+      <label class="sr-only" for="file-{{ r.feed.id }}">Folder for {{ r.feed.title or r.feed.url }}</label>
+      <select class="input input-sm" id="file-{{ r.feed.id }}" name="folder_id">{% if not r.suggested_name %}<option value="">No folder</option>{% endif %}{% for f in folders %}<option value="{{ f.id }}"{% if r.feed.suggested_folder_id == f.id %} selected{% endif %}>{{ f.name }}</option>{% endfor %}</select>
+      <button class="btn btn-sm" type="submit">File</button>
+    </form></div>{% endfor %}
+</section>
+{% endif %}
+{% for g in groups %}
+<section aria-labelledby="group-{{ g.folder.id }}">
+  <div class="row settings-group-row"><h3 class="settings-group grow" id="group-{{ g.folder.id }}">{{ g.folder.name }}</h3>{% if loop.first %}<span class="faint small">Opened</span>{% endif %}</div>
+  {% for r in g.rows %}<div class="feed-row">{{ feed_name(r) }}<span class="faint small num">{{ 'Paused' if r.feed.paused else ((r.open_rate * 100)|round|int ~ '%' if r.open_rate is not none else 'New') }}</span></div>{% endfor %}
+</section>
+{% endfor %}
+{% if not rows %}{{ m.empty_state('No feeds yet', 'Add a site you like, or bring an OPML file from your old reader.', 'inbox', compact=True) }}{% endif %}
+<div class="settings-links">
+  <button type="button" class="btn" data-open-dialog="#save-dialog">{{ m.icon('plus', 16) }} Add a feed</button>
+  <a class="btn btn-ghost" href="/manage/folders">Folders and tags</a>
+  <a class="btn btn-ghost" href="/discover">Discover</a>
+  <a class="btn btn-ghost" href="/manage/import">Import or export</a>
+</div>
+{% endblock %}

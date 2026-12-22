@@ -1,38 +1,38 @@
 {% import "_macros.html" as m %}
-{# The list head is two rows: what you are looking at, then how it is filtered. On phones a third row of
-   chips carries navigation between views. ``opts.q(...)`` builds every link so grouped/sort/status travel together. #}
+{# What you are looking at, how much is left, and two buttons; how the list is sorted and grouped lives in its menu.
+   ``opts.q(...)`` builds every link so grouped/sort/status travel together. #}
 {% set show_status = view.kind not in ('unread', 'saved') %}
 <div class="pane-head list-head">
   <div class="row list-head-main">
-    <button type="button" class="btn btn-icon btn-ghost nav-toggle" data-pane-switch="nav" aria-label="Folders and feeds" aria-controls="nav">{{ m.icon('menu', 22) }}</button>
+    <button type="button" class="btn btn-icon btn-ghost nav-toggle" data-pane-switch="nav" aria-label="Menu" aria-controls="nav">{{ m.icon('menu', 20) }}</button>
     <div class="list-title-wrap grow">
       <h1 class="list-title">{{ view.title }}</h1>
-      <div class="list-counts faint">{{ unread }} unread · {{ total }} total</div>
+      <div class="list-counts faint">{{ unread }} unread{% if view.kind != 'unread' %} · {{ total }} total{% endif %}</div>
     </div>
-    <a class="mobile-only" href="/manage/account" aria-label="Account and settings" style="justify-self:end">{{ m.avatar(user, 'sm') }}</a>
-    <div class="list-controls">
-      <details class="menu" id="list-menu">
-        <summary class="btn btn-icon btn-sm" aria-label="List actions: mark as read, refresh" aria-haspopup="menu" title="Mark all as read, refresh">{{ m.icon('more') }}</summary>
-        <div class="menu-body" role="menu" aria-label="List actions">
-          {% if view.kind == 'folder' %}<a class="menu-item" role="menuitem" href="/discover/explore?folder={{ view.folder_id }}">Explore sources</a><div class="menu-sep"></div>{% endif %}
-          <div class="menu-label">Mark as read</div>
-          <form method="post" action="{{ view.path }}/mark-read" hx-post="{{ view.path }}/mark-read?{{ opts.query }}" hx-target="#list" hx-swap="innerHTML" hx-confirm="Everything you pick in {{ view.title }} will be marked read. You can undo it right after." data-confirm-title="Mark as read?" data-confirm-label="Mark read">
-            {{ m.csrf_field(csrf_token) }}
-            <button class="menu-item" role="menuitem" type="submit" name="older_than" value="">{{ m.icon('check-circle', 14) }} Everything in {{ view.title }}</button>
-            <button class="menu-item" role="menuitem" type="submit" name="older_than" value="1d">{{ m.icon('check-circle', 14) }} Older than a day</button>
-            <button class="menu-item" role="menuitem" type="submit" name="older_than" value="1w">{{ m.icon('check-circle', 14) }} Older than a week</button>
-          </form>
-          <div class="menu-sep"></div>
-          <div class="menu-label">Sort</div>
-          <a class="menu-item{% if opts.sort == 'newest' %} on{% endif %}" role="menuitemradio" aria-checked="{{ 'true' if opts.sort == 'newest' else 'false' }}" href="{{ view.path }}?{{ opts.q(sort='newest') }}" hx-get="{{ list_url }}?{{ opts.q(sort='newest') }}" hx-target="#list" hx-swap="innerHTML" hx-push-url="{{ view.path }}?{{ opts.q(sort='newest') }}">{{ m.icon('check', 14) }} Newest first</a>
-          <a class="menu-item{% if opts.sort == 'oldest' %} on{% endif %}" role="menuitemradio" aria-checked="{{ 'true' if opts.sort == 'oldest' else 'false' }}" href="{{ view.path }}?{{ opts.q(sort='oldest') }}" hx-get="{{ list_url }}?{{ opts.q(sort='oldest') }}" hx-target="#list" hx-swap="innerHTML" hx-push-url="{{ view.path }}?{{ opts.q(sort='oldest') }}">{{ m.icon('check', 14) }} Oldest first</a>
-          <div class="menu-sep"></div>
-          <button type="button" class="menu-item" role="menuitem" hx-get="{{ list_url }}?{{ opts.query }}" hx-target="#list" hx-swap="innerHTML">{{ m.icon('refresh', 14) }} Refresh <kbd>r</kbd></button>
-        </div>
-      </details>
-    </div>
+    {% if view.kind == 'saved' %}<button type="button" class="btn btn-icon btn-ghost" data-open-dialog="#save-dialog" title="Save a link (b)" aria-label="Save a link">{{ m.icon('plus', 18) }}</button>{% endif %}
+    <button type="button" class="btn btn-icon btn-ghost" data-mark-all title="Mark all read (Shift A)" aria-label="Mark all read">{{ m.icon('checks', 18) }}</button>
+    <details class="menu" id="list-menu">
+      <summary class="btn btn-icon btn-ghost" aria-label="Sort, group and refresh" aria-haspopup="menu" title="Sort, group, refresh">{{ m.icon('more', 18) }}</summary>
+      <div class="menu-body" role="menu" aria-label="List options">
+        <a class="menu-item{% if opts.sort == 'newest' %} on{% endif %}" role="menuitemradio" aria-checked="{{ 'true' if opts.sort == 'newest' else 'false' }}" href="{{ view.path }}?{{ opts.q(sort='newest') }}" hx-get="{{ list_url }}?{{ opts.q(sort='newest') }}" hx-target="#list" hx-swap="innerHTML" hx-push-url="{{ view.path }}?{{ opts.q(sort='newest') }}">{{ m.icon('check', 14) }} Newest first</a>
+        <a class="menu-item{% if opts.sort == 'oldest' %} on{% endif %}" role="menuitemradio" aria-checked="{{ 'true' if opts.sort == 'oldest' else 'false' }}" href="{{ view.path }}?{{ opts.q(sort='oldest') }}" hx-get="{{ list_url }}?{{ opts.q(sort='oldest') }}" hx-target="#list" hx-swap="innerHTML" hx-push-url="{{ view.path }}?{{ opts.q(sort='oldest') }}">{{ m.icon('check', 14) }} Oldest first</a>
+        <a class="menu-item{% if opts.grouped %} on{% endif %}" role="menuitemcheckbox" aria-checked="{{ 'true' if opts.grouped else 'false' }}" href="{{ view.path }}?{{ opts.q(grouped=not opts.grouped) }}" hx-get="{{ list_url }}?{{ opts.q(grouped=not opts.grouped) }}" hx-target="#list" hx-swap="innerHTML" hx-push-url="{{ view.path }}?{{ opts.q(grouped=not opts.grouped) }}">{{ m.icon('check', 14) }} Group the same story</a>
+        <div class="menu-sep"></div>
+        <form method="post" action="{{ view.path }}/mark-read" hx-post="{{ view.path }}/mark-read?{{ opts.query }}" hx-target="#list" hx-swap="innerHTML" hx-confirm="Everything you pick in {{ view.title }} will be marked read. You can undo it right after." data-confirm-title="Mark as read?" data-confirm-label="Mark read">
+          {{ m.csrf_field(csrf_token) }}
+          <button class="menu-item" role="menuitem" type="submit" name="older_than" value="">{{ m.icon('checks', 14) }} Mark everything read</button>
+          <button class="menu-item" role="menuitem" type="submit" name="older_than" value="1d">{{ m.icon('clock', 14) }} Mark older than a day read</button>
+          <button class="menu-item" role="menuitem" type="submit" name="older_than" value="1w">{{ m.icon('clock', 14) }} Mark older than a week read</button>
+        </form>
+        <div class="menu-sep"></div>
+        {% if view.kind == 'unread' %}<a class="menu-item" role="menuitem" href="/reader/all">{{ m.icon('layers', 14) }} All items, read too</a>{% endif %}
+        {% if view.kind == 'folder' %}<a class="menu-item" role="menuitem" href="/discover/explore?folder={{ view.folder_id }}">{{ m.icon('globe', 14) }} Explore sources</a>{% endif %}
+        <button type="button" class="menu-item" role="menuitem" hx-get="{{ list_url }}?{{ opts.query }}" hx-target="#list" hx-swap="innerHTML">{{ m.icon('refresh', 14) }} Refresh <kbd>r</kbd></button>
+      </div>
+    </details>
   </div>
-  <div class="list-filters row">
+  {% if view.kind == 'saved' or show_status %}
+  <div class="list-filters">
     {% if view.kind == 'saved' %}
     {# Saved links are their own three-way: My list is unread, Archive is read. #}
     <nav class="seg saved-tabs" aria-label="Saved lists">
@@ -40,38 +40,15 @@
       <a href="/reader/saved/archive" hx-get="/reader/saved/archive/list" hx-target="#list" hx-swap="innerHTML" hx-push-url="/reader/saved/archive" class="seg-btn{% if view.key == 'archive' %} on" aria-current="page{% endif %}">Archive</a>
       <a href="/reader/saved/all" hx-get="/reader/saved/all/list" hx-target="#list" hx-swap="innerHTML" hx-push-url="/reader/saved/all" class="seg-btn{% if view.key == 'all' %} on" aria-current="page{% endif %}">All</a>
     </nav>
-    {% elif show_status %}
+    {% else %}
     <nav class="seg status-seg" role="radiogroup" aria-label="Read state">
       {% for value, label, hint in [('unread', 'Unread', 'Only what you have not read'), ('all', 'All', 'Read and unread together'), ('read', 'Read', 'Only what you have read')] %}
       <a class="seg-btn{% if opts.status == value %} on{% endif %}" role="radio" aria-checked="{{ 'true' if opts.status == value else 'false' }}" title="{{ hint }}" href="{{ view.path }}?{{ opts.q(status=value) }}" hx-get="{{ list_url }}?{{ opts.q(status=value) }}" hx-target="#list" hx-swap="innerHTML" hx-push-url="{{ view.path }}?{{ opts.q(status=value) }}">{{ label }}</a>
       {% endfor %}
     </nav>
     {% endif %}
-    <span class="grow filter-gap"></span>
-    <a class="btn btn-sm{% if opts.grouped %}" aria-pressed="true{% endif %}" href="{{ view.path }}?{{ opts.q(grouped=not opts.grouped) }}" hx-get="{{ list_url }}?{{ opts.q(grouped=not opts.grouped) }}" hx-target="#list" hx-swap="innerHTML" hx-push-url="{{ view.path }}?{{ opts.q(grouped=not opts.grouped) }}" title="{{ 'Grouped by story: click for a flat list' if opts.grouped else 'Flat list: click to group by story' }}">{{ 'Grouped' if opts.grouped else 'Flat' }}</a>
-    <a class="btn btn-sm" href="{{ view.path }}?{{ opts.q(sort='oldest' if opts.sort == 'newest' else 'newest') }}" hx-get="{{ list_url }}?{{ opts.q(sort='oldest' if opts.sort == 'newest' else 'newest') }}" hx-target="#list" hx-swap="innerHTML" hx-push-url="{{ view.path }}?{{ opts.q(sort='oldest' if opts.sort == 'newest' else 'newest') }}" title="Sorted {{ opts.sort }} first: click to flip">{{ 'Newest' if opts.sort == 'newest' else 'Oldest' }}</a>
-    {% if view.kind == 'saved' %}
-    <button type="button" class="btn btn-sm btn-primary" data-open-dialog="#save-dialog">{{ m.icon('bookmark-plus', 14) }} Save a link</button>
-    {% endif %}
   </div>
-  <div class="chip-row mobile-only" role="group" aria-label="Views">
-    <a class="{% if view.kind == 'unread' %}on{% endif %}" href="/reader/unread">Unread</a>
-    <a class="{% if view.kind == 'starred' %}on{% endif %}" href="/reader/starred">Starred</a>
-    <a class="{% if view.kind == 'saved' %}on{% endif %}" href="/reader/saved">Saved</a>
-    <a class="{% if view.kind == 'all' %}on{% endif %}" href="/reader/all">All items</a>
-    {% if view.kind in ('folder', 'feed', 'tag') %}<a class="on" href="{{ view.path }}">{{ view.title }}</a>{% endif %}
-    <details class="menu">
-      <summary aria-label="Mark as read" aria-haspopup="menu">{{ m.icon('more', 16) }} More</summary>
-      <div class="menu-body menu-left" role="menu" aria-label="List actions">
-        {% if view.kind == 'folder' %}<a class="menu-item" role="menuitem" href="/discover/explore?folder={{ view.folder_id }}">Explore sources</a><div class="menu-sep"></div>{% endif %}
-        <form method="post" action="{{ view.path }}/mark-read" hx-post="{{ view.path }}/mark-read?{{ opts.query }}" hx-target="#list" hx-swap="innerHTML" hx-confirm="Everything you pick in {{ view.title }} will be marked read. You can undo it right after." data-confirm-title="Mark as read?" data-confirm-label="Mark read">
-          {{ m.csrf_field(csrf_token) }}
-          <button class="menu-item" role="menuitem" type="submit" name="older_than" value="">{{ m.icon('check-circle', 14) }} Mark everything read</button>
-          <button class="menu-item" role="menuitem" type="submit" name="older_than" value="1d">{{ m.icon('check-circle', 14) }} Mark older than a day</button>
-        </form>
-      </div>
-    </details>
-  </div>
+  {% endif %}
 </div>
 {% if undo_marked is defined and undo_token %}
 <div class="toast-seed" hidden data-toast="Marked {{ undo_count }} item{{ 's' if undo_count != 1 }} as read.">
@@ -85,11 +62,6 @@
 {% elif undo_marked is defined %}
 <div class="toast-seed" hidden data-toast="Nothing left to mark read."></div>
 {% endif %}
-<a class="digest-banner mobile-only" href="/insights">
-  {{ m.icon('sparkle', 20) }}
-  <strong>Today's digest</strong>
-  {{ m.icon('forward', 16) }}
-</a>
 <div class="pane-body list-body" id="list-body" role="listbox" aria-label="{{ view.title }}" data-list-url="{{ list_url }}?{{ opts.query }}">
   {% include "partials/rows.html" %}
 </div>

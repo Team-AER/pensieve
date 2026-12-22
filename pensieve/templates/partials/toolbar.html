@@ -1,41 +1,32 @@
 {% import "_macros.html" as m %}
-{% if is_starred %}
-<button type="button" class="btn btn-sm btn-iconic" aria-pressed="true" data-action="star" title="Starred (s)" hx-post="/items/{{ item.id }}/unstar" hx-target="#toolbar-{{ item.id }}" hx-swap="innerHTML" hx-indicator="this" aria-label="Starred, click to unstar">{{ m.icon('star-filled') }}<span class="btn-label">Starred</span></button>
+{# One row of icons; everything used less often is in More. reader.js finds each action by its data-action. #}
+{% macro act(action, path, icon, label, hint, pressed=False) -%}
+<button type="button" class="btn btn-icon btn-ghost"{% if pressed %} aria-pressed="true"{% endif %} data-action="{{ action }}" title="{{ hint }}" hx-post="/items/{{ item.id }}/{{ path }}" hx-target="#toolbar-{{ item.id }}" hx-swap="innerHTML" hx-indicator="this" aria-label="{{ label }}">{{ m.icon(icon, 18) }}</button>
+{%- endmacro %}
+{{ act('star', 'unstar' if is_starred else 'star', 'star-filled' if is_starred else 'star', 'Starred, click to unstar' if is_starred else 'Star', 'Starred (s)' if is_starred else 'Star (s)', is_starred) }}
+{% if is_saved %}
+{{ act('read', 'unread' if is_read else 'read', 'bookmark' if is_read else 'archive', 'Move back to My list' if is_read else 'Archive: done reading', 'Back to My list (m)' if is_read else 'Archive (m)') }}
 {% else %}
-<button type="button" class="btn btn-sm btn-iconic" data-action="star" title="Star (s)" hx-post="/items/{{ item.id }}/star" hx-target="#toolbar-{{ item.id }}" hx-swap="innerHTML" hx-indicator="this" aria-label="Star">{{ m.icon('star') }}<span class="btn-label">Star</span></button>
-{% endif %}
-{% if is_saved and is_read %}
-<button type="button" class="btn btn-sm btn-iconic" data-action="read" title="Back to My list (m)" hx-post="/items/{{ item.id }}/unread" hx-target="#toolbar-{{ item.id }}" hx-swap="innerHTML" hx-indicator="this" aria-label="Move back to My list">{{ m.icon('bookmark') }}<span class="btn-label">Back to My list</span></button>
-{% elif is_saved %}
-<button type="button" class="btn btn-sm btn-iconic" data-action="read" title="Archive (m)" hx-post="/items/{{ item.id }}/read" hx-target="#toolbar-{{ item.id }}" hx-swap="innerHTML" hx-indicator="this" aria-label="Archive: done reading">{{ m.icon('archive') }}<span class="btn-label">Archive</span></button>
-{% elif is_read %}
-<button type="button" class="btn btn-sm btn-iconic" data-action="read" title="Mark unread (m)" hx-post="/items/{{ item.id }}/unread" hx-target="#toolbar-{{ item.id }}" hx-swap="innerHTML" hx-indicator="this" aria-label="Mark unread">{{ m.icon('mail') }}<span class="btn-label">Mark unread</span></button>
-{% else %}
-<button type="button" class="btn btn-sm btn-iconic" data-action="read" title="Mark read (m)" hx-post="/items/{{ item.id }}/read" hx-target="#toolbar-{{ item.id }}" hx-swap="innerHTML" hx-indicator="this" aria-label="Mark read">{{ m.icon('check-circle') }}<span class="btn-label">Mark read</span></button>
-{% endif %}
-{% if item.url %}<button type="button" class="btn btn-sm btn-iconic" data-action="share" title="Share" data-share-url="{{ item.url }}" data-share-title="{{ item.title or '' }}" aria-label="Share or copy the link">{{ m.icon('share') }}<span class="btn-label">Share</span></button>{% endif %}
-<button type="button" class="btn btn-sm btn-iconic toolbar-secondary" data-action="note" title="Add a note" data-toggle="#note-form-{{ item.id }}" aria-label="Add a note">{{ m.icon('note') }}<span class="btn-label">Note</span></button>
-<button type="button" class="btn btn-sm btn-ai toolbar-secondary" data-action="summarize" hx-post="/items/{{ item.id }}/summarize" hx-target="#summary-{{ item.id }}" hx-swap="innerHTML" hx-indicator="this" aria-label="Summarize with the local model">{{ m.icon('sparkle') }}<span class="btn-label">Summarize</span></button>
-{% if chat_on is defined and chat_on %}<button type="button" class="btn btn-sm btn-ai" data-action="chat" data-chat-open="{{ item.id }}" title="Ask about this article (c)" aria-label="Ask about this article">{{ m.icon('chat') }}<span class="btn-label">Ask</span></button>{% endif %}
-<span class="toolbar-spacer"></span>
-{% if not is_saved %}<button type="button" class="btn btn-sm toolbar-secondary" data-action="reader" hx-post="/items/{{ item.id }}/reader-mode" hx-target="#body-{{ item.id }}" hx-swap="innerHTML" hx-indicator="this" aria-label="Reader view">{{ m.icon('reader') }}<span class="btn-label">Reader view</span></button>
-{% if item.url %}<button type="button" class="btn btn-sm toolbar-secondary" data-action="save-link" hx-post="/items/{{ item.id }}/save-link" hx-swap="none" hx-indicator="this" title="Save to My list with a full copy (b saves any link)" aria-label="Save to My list">{{ m.icon('bookmark-plus') }}<span class="btn-label">Save</span></button>{% endif %}{% endif %}
-{% if item.url %}<a class="btn btn-sm toolbar-secondary" data-action="open" href="{{ item.url }}" target="_blank" rel="noopener noreferrer" hx-boost="false" aria-label="Open original in a new tab">{{ m.icon('external') }}<span class="btn-label">Open original</span></a>{% endif %}
-{% if cluster and cluster.source_count > 1 %}
-<button type="button" class="btn btn-sm toolbar-secondary" data-action="unmerge" hx-post="/items/{{ item.id }}/unmerge" hx-target="#toolbar-{{ item.id }}" hx-swap="innerHTML" hx-confirm="Split this item out of its story group? Pensieve won't merge it again." data-confirm-title="Split from story?" data-confirm-label="Split" aria-label="Split from its story group">{{ m.icon('split') }}<span class="btn-label">Split from story</span></button>
+{{ act('read', 'unread' if is_read else 'read', 'mail' if is_read else 'check-circle', 'Keep unread' if is_read else 'Mark read', 'Keep unread (m)' if is_read else 'Mark read (m)') }}
+{% if item.url %}<button type="button" class="btn btn-icon btn-ghost" data-action="save-link" hx-post="/items/{{ item.id }}/save-link" hx-swap="none" hx-indicator="this" title="Save with a full copy" aria-label="Save to My list">{{ m.icon('bookmark', 18) }}</button>{% endif %}
 {% endif %}
 {% include "partials/reading_menu.html" %}
 <details class="menu toolbar-more">
-  <summary class="btn btn-icon btn-sm" aria-label="More actions" aria-haspopup="menu">{{ m.icon('more', 20) }}</summary>
+  <summary class="btn btn-icon btn-ghost" title="More" aria-label="More actions" aria-haspopup="menu">{{ m.icon('more', 18) }}</summary>
   <div class="menu-body" role="menu" aria-label="More actions">
-    <button type="button" class="menu-item" role="menuitem" data-toggle="#note-form-{{ item.id }}">{{ m.icon('note', 14) }} Add a note</button>
-    <button type="button" class="menu-item" role="menuitem" hx-post="/items/{{ item.id }}/summarize" hx-target="#summary-{{ item.id }}" hx-swap="innerHTML">{{ m.icon('sparkle', 14) }} Summarize</button>
-    {% if chat_on is defined and chat_on %}<button type="button" class="menu-item" role="menuitem" data-chat-open="{{ item.id }}">{{ m.icon('chat', 14) }} Ask about this article</button>{% endif %}
-    {% if not is_saved %}<button type="button" class="menu-item" role="menuitem" hx-post="/items/{{ item.id }}/reader-mode" hx-target="#body-{{ item.id }}" hx-swap="innerHTML">{{ m.icon('reader', 14) }} Reader view</button>
-    {% if item.url %}<button type="button" class="menu-item" role="menuitem" hx-post="/items/{{ item.id }}/save-link" hx-swap="none">{{ m.icon('bookmark-plus', 14) }} Save to My list</button>{% endif %}{% endif %}
-    {% if item.url %}<button type="button" class="menu-item" role="menuitem" hx-post="/items/{{ item.id }}/recapture" hx-target="#body-{{ item.id }}" hx-swap="innerHTML">{{ m.icon('archive', 14) }} {{ 'Capture the page again' if snapshot is defined and snapshot else 'Keep an archived copy' }}</button>{% endif %}
-    {% if item.url %}<a class="menu-item" role="menuitem" href="{{ item.url }}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{ m.icon('external', 14) }} Open original</a>{% endif %}
-    {% if cluster and cluster.source_count > 1 %}<button type="button" class="menu-item" role="menuitem" hx-post="/items/{{ item.id }}/unmerge" hx-target="#toolbar-{{ item.id }}" hx-swap="innerHTML" hx-confirm="Split this item out of its story group? Pensieve won't merge it again." data-confirm-title="Split from story?" data-confirm-label="Split">{{ m.icon('split', 14) }} Split from story</button>{% endif %}
+    {% if item.url %}<a class="menu-item" role="menuitem" data-action="open" href="{{ item.url }}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{ m.icon('external', 16) }} <span class="btn-label">Open original</span> <kbd>v</kbd></a>
+    <button type="button" class="menu-item" role="menuitem" data-action="share" data-share-url="{{ item.url }}" data-share-title="{{ item.title or '' }}">{{ m.icon('share', 16) }} <span class="btn-label">Share or copy link</span></button>{% endif %}
+    <button type="button" class="menu-item" role="menuitem" data-action="note" data-toggle="#note-form-{{ item.id }}">{{ m.icon('note', 16) }} <span class="btn-label">Add a note</span></button>
+    {% if chat_on is defined and chat_on %}<button type="button" class="menu-item" role="menuitem" data-action="chat" data-chat-open="{{ item.id }}">{{ m.icon('chat', 16) }} <span class="btn-label">Ask about this story</span> <kbd>c</kbd></button>{% endif %}
+    <div class="menu-sep"></div>
+    {% if not is_saved %}<button type="button" class="menu-item" role="menuitem" data-action="reader" hx-post="/items/{{ item.id }}/reader-mode" hx-target="#body-{{ item.id }}" hx-swap="innerHTML">{{ m.icon('reader', 16) }} <span class="btn-label">Reader view</span></button>{% endif %}
+    {% if summary is defined and summary %}
+    <form hx-post="/items/{{ item.id }}/rewrite" hx-target="#summary-{{ item.id }}" hx-swap="innerHTML" hx-confirm="Pensieve writes this summary again. Say what was off, if anything: your note also teaches later summaries." data-confirm-title="Rewrite this summary?" data-confirm-label="Rewrite" data-confirm-prompt="What was off? (optional)"><input type="hidden" name="note" value=""><button class="menu-item" role="menuitem" type="submit" data-action="rewrite">{{ m.icon('refresh', 16) }} <span class="btn-label">Rewrite the summary</span></button></form>
+    {% else %}<button type="button" class="menu-item" role="menuitem" data-action="summarize" hx-post="/items/{{ item.id }}/summarize" hx-target="#summary-{{ item.id }}" hx-swap="innerHTML">{{ m.icon('list', 16) }} <span class="btn-label">Summarize</span></button>{% endif %}
+    {% if item.url %}<button type="button" class="menu-item" role="menuitem" data-action="recapture" hx-post="/items/{{ item.id }}/recapture" hx-target="#body-{{ item.id }}" hx-swap="innerHTML">{{ m.icon('archive', 16) }} <span class="btn-label">{{ 'Capture the page again' if snapshot is defined and snapshot else 'Keep an archived copy' }}</span></button>{% endif %}
+    <a class="menu-item" role="menuitem" data-action="explore" href="/discover/explore?item={{ item.id }}">{{ m.icon('globe', 16) }} <span class="btn-label">Explore sources</span></a>
+    {% if cluster and cluster.source_count > 1 %}<button type="button" class="menu-item" role="menuitem" data-action="unmerge" hx-post="/items/{{ item.id }}/unmerge" hx-target="#toolbar-{{ item.id }}" hx-swap="innerHTML" hx-confirm="Split this item out of its story group? Pensieve won't merge it again." data-confirm-title="Split from story?" data-confirm-label="Split">{{ m.icon('split', 16) }} <span class="btn-label">Split from story</span></button>{% endif %}
+    <button type="button" class="menu-item today-only" role="menuitem" data-action="today-hide">{{ m.icon('close', 16) }} <span class="btn-label">Remove from Today</span></button>
   </div>
 </details>
 {% if error is defined and error %}<span class="toolbar-error" role="alert">{{ error }}</span>{% endif %}

@@ -1,4 +1,4 @@
-{% extends "manage/layout.html" %}
+{% extends layout|default("manage/layout.html") %}
 {% import "_macros.html" as m %}
 {% block mtitle %}Folders and tags{% endblock %}
 {% block content %}
@@ -23,7 +23,7 @@
         <form method="post" action="/manage/folders/{{ f.id }}/rename" class="row grow">{{ m.csrf_field(csrf_token) }}<label class="sr-only" for="folder-{{ f.id }}">Folder name</label><input class="input input-sm grow" id="folder-{{ f.id }}" name="name" value="{{ f.name }}"><button class="btn btn-sm" type="submit">Rename</button></form>
         <span class="faint tiny">{{ feed_counts.get(f.id, 0) }} feeds</span>
         {% if f.ai_suggested %}<span class="chip chip-ai chip-sm">AI</span>{% endif %}
-        <form method="post" action="/manage/folders/{{ f.id }}/delete" hx-confirm="Delete folder {{ f.name }}? Its feeds move to Inbox." data-confirm-title="Delete folder?" data-confirm-label="Delete" data-confirm-danger>{{ m.csrf_field(csrf_token) }}<button class="btn btn-sm btn-icon btn-danger" type="submit" aria-label="Delete folder {{ f.name }}">{{ m.icon('trash', 14) }}</button></form>
+        <form method="post" action="/manage/folders/{{ f.id }}/delete" hx-confirm="Delete folder {{ f.name }}? Its feeds stay, without a folder." data-confirm-title="Delete folder?" data-confirm-label="Delete" data-confirm-danger>{{ m.csrf_field(csrf_token) }}<button class="btn btn-sm btn-icon btn-danger" type="submit" aria-label="Delete folder {{ f.name }}">{{ m.icon('trash', 14) }}</button></form>
       </li>
     {% else %}<li>{{ m.empty_state('No folders yet', 'Folders group feeds in the reader. The model can suggest one for every new feed.', 'folder', compact=True) }}</li>{% endfor %}
     </ul>

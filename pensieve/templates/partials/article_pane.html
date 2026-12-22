@@ -1,0 +1,24 @@
+{% import "_macros.html" as m %}
+{# The reading pane, shared by the reader and search: what to do with the open story on top, what comes next below. #}
+<section class="pane-article" id="article-pane" aria-label="Story">
+  <div class="pane-head article-head">
+    <button type="button" class="btn btn-icon btn-ghost story-close" data-close-story title="Back to the list (Esc)" aria-label="Back to the list">{{ m.icon('back', 20) }}</button>
+    <button type="button" class="btn btn-icon btn-ghost desktop-only" data-article-nav="prev" title="Previous story (k)" aria-label="Previous story">{{ m.icon('up', 18) }}</button>
+    <button type="button" class="btn btn-icon btn-ghost desktop-only" data-article-nav="next" title="Next story (j)" aria-label="Next story">{{ m.icon('down', 18) }}</button>
+    <span class="article-pos" id="article-pos" aria-live="polite"></span>
+    <div id="article-toolbar" class="grow"></div>
+  </div>
+  <main class="pane-body" id="article" tabindex="-1">
+    {% if article_html %}{{ article_html|safe }}{% else %}{{ m.empty_state(empty_title, empty_line, empty_icon) }}{% endif %}
+  </main>
+  <div class="article-foot" role="group" aria-label="Ask or go on">
+    {% if chat_on is defined and chat_on %}
+    <form class="foot-ask" data-ask-form hx-boost="false">
+      {{ m.icon('chat', 18) }}
+      <input name="question" type="text" maxlength="2000" autocomplete="off" enterkeyhint="send" placeholder="Ask about this story" aria-label="Ask about this story">
+      <button class="btn btn-icon btn-sm btn-ghost" type="submit" title="Ask" aria-label="Ask">{{ m.icon('send', 16) }}</button>
+    </form>
+    {% else %}<span class="grow"></span>{% endif %}
+    <button type="button" class="btn btn-primary" data-article-nav="next">Next story</button>
+  </div>
+</section>

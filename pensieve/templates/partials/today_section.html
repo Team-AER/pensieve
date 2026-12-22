@@ -1,0 +1,27 @@
+{% set sec_id = 'sec-' ~ section.key|replace(' ', '-') %}
+{% set front = section.kind == 'front' %}
+{% set shown = section.stories|rejectattr('folded')|list %}
+{# What waits behind "N more": the stories past the section's limit, then those too few sources carry. #}
+{% set waiting = section.stories|selectattr('folded')|list + section.brief|list %}
+<section class="sec{% if front %} front{% endif %}" id="{{ sec_id }}" aria-labelledby="{{ sec_id }}-h" data-key="{{ section.key }}">
+  <header class="sech">
+    <h2 id="{{ sec_id }}-h">{{ section.title }}</h2>
+    <form class="inline" method="post" action="/insights/paper/{{ edition.id }}/read" hx-boost="false" data-mark-read="section">{{ m.csrf_field(csrf_token) }}<input type="hidden" name="section" value="{{ section.key }}"><button class="btn btn-icon btn-ghost" type="submit" title="Mark {{ section.title }} read" aria-label="Mark {{ section.title }} read"{% if not section.unread %} disabled{% endif %}>{{ m.icon('check', 18) }}</button></form>
+  </header>
+  {% if front %}
+  {% set rest = shown[1:] %}
+  {# Two by two under the lead and the rest beside it, split so both columns end near each other. #}
+  {% set under = 2 * ((rest|length * 2 / 9)|round|int) if rest|length > 3 else 0 %}
+  <div class="front-main">
+    {% if shown %}{{ m.story_row(shown[0], config.show_summaries, lead=True) }}{% endif %}
+    {% if under %}<div class="trio">{% for story in rest[:under] %}{{ m.story_row(story, config.show_summaries) }}{% endfor %}</div>{% endif %}
+  </div>
+  <div class="front-side">{% for story in rest[under:] %}{{ m.story_row(story, config.show_summaries) }}{% endfor %}</div>
+  {% else %}
+  <div class="rows">
+    {% for story in shown %}{{ m.story_row(story, config.show_summaries) }}{% endfor %}
+    {% for story in waiting %}{{ m.story_row(dict(story, folded=True), config.show_summaries) }}{% endfor %}
+  </div>
+  {% if waiting %}<button type="button" class="more" data-unfold="#{{ sec_id }}">{{ waiting|length }} more</button>{% endif %}
+  {% endif %}
+</section>

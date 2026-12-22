@@ -46,7 +46,7 @@ async def test_state_endpoints_update_item_states(client, session, user):
     state = await session.get(models.ItemState, (user.id, item.id))
     assert state.is_starred and state.starred_at is not None and not state.is_read
     r = await client.post(f"/items/{item.id}/read", headers=headers | HX)
-    assert r.status_code == 200 and "Mark unread" in r.text
+    assert r.status_code == 200 and "Keep unread" in r.text
     await session.refresh(state)
     assert state.is_read and state.read_at is not None and state.is_starred
     await client.post(f"/items/{item.id}/unread", headers=headers | HX)
@@ -75,7 +75,7 @@ async def test_notes_and_tags(client, session, user):
     await session.commit()
     headers = await login(client, user)
     r = await client.get(f"/items/{item.id}", headers=HX)
-    assert "ai-tag" in r.text and "77%" in r.text and "tutorial" in r.text
+    assert "Filed under" in r.text and "ai-tag" in r.text and "77%" not in r.text
     r = await client.post(
         f"/items/{item.id}/note", data={"body": "Follow up", "quote": "a line"}, headers=headers | HX
     )
@@ -124,7 +124,7 @@ async def test_summarize_enqueues_and_polls(client, session, user, monkeypatch):
     monkeypatch.setattr(items_mod.queue, "enqueue", enqueue)
     headers = await login(client, user)
     r = await client.post(f"/items/{item.id}/summarize", headers=headers | HX)
-    assert r.status_code == 200 and "Summarizing" in r.text and f"/items/{item.id}/summary" in r.text
+    assert r.status_code == 200 and "Writing the summary" in r.text and f"/items/{item.id}/summary" in r.text
     assert calls == [("ai_summarize_item", (str(user.id), str(item.id)), f"ai_summarize_item:{item.id}")]
     session.add(
         models.ItemAI(

@@ -48,7 +48,7 @@ async def test_login_sets_cookie_and_wrong_password_fails(client, user):
     headers = await login(client, user)
     assert headers["X-CSRF-Token"]
     r = await client.get("/")
-    assert r.status_code == 200 and "All unread" in r.text
+    assert r.status_code == 200 and "Unread" in r.text and "Sign in" not in r.text
 
 
 async def test_login_page_renders_split_layout(client, user):

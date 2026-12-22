@@ -412,11 +412,11 @@ async def test_reading_preferences_font_face_leading_align_theme(client, session
     headers = await login(client, user)
     r = await client.get("/")
     assert (
-        'data-face="sans"' in r.text and 'data-leading="normal"' in r.text and 'data-align="left"' in r.text
+        'data-face="serif"' in r.text and 'data-leading="normal"' in r.text and 'data-align="left"' in r.text
     )
     # Live changes from the popover post one key at a time.
     for key, value in [
-        ("font_family", "serif"),
+        ("font_family", "sans"),
         ("line_height", "loose"),
         ("text_align", "justify"),
         ("theme", "sepia"),
@@ -424,22 +424,20 @@ async def test_reading_preferences_font_face_leading_align_theme(client, session
         r = await client.post("/manage/account/font", data={key: value}, headers=headers)
         assert r.status_code == 204
     await session.refresh(user)
-    assert user.settings["font_family"] == "serif" and user.settings["line_height"] == "loose"
+    assert user.settings["font_family"] == "sans" and user.settings["line_height"] == "loose"
     assert user.settings["text_align"] == "justify" and user.settings["theme"] == "sepia"
     r = await client.get("/manage/account")
     assert (
-        'data-face="serif"' in r.text
-        and 'data-leading="loose"' in r.text
-        and 'data-align="justify"' in r.text
+        'data-face="sans"' in r.text and 'data-leading="loose"' in r.text and 'data-align="justify"' in r.text
     )
-    assert 'data-theme="sepia"' in r.text and 'value="serif" selected' in r.text
+    assert 'data-theme="sepia"' in r.text and 'value="sans" selected' in r.text
     # Out-of-range values are ignored, both live and from the profile form (which falls back to the default).
     r = await client.post(
         "/manage/account/font", data={"font_family": "comic", "theme": "neon"}, headers=headers
     )
     assert r.status_code == 204
     await session.refresh(user)
-    assert user.settings["font_family"] == "serif" and user.settings["theme"] == "sepia"
+    assert user.settings["font_family"] == "sans" and user.settings["theme"] == "sepia"
     r = await client.post(
         "/manage/account/profile",
         data={"theme": "auto", "font_family": "wingdings", "line_height": "tight"},
@@ -447,7 +445,7 @@ async def test_reading_preferences_font_face_leading_align_theme(client, session
     )
     assert r.status_code == 303
     await session.refresh(user)
-    assert user.settings["font_family"] == "sans" and user.settings["line_height"] == "tight"
+    assert user.settings["font_family"] == "serif" and user.settings["line_height"] == "tight"
 
 
 async def test_toolbar_share_and_shortcuts_listed(client, session, user):

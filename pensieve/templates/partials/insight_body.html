@@ -4,16 +4,10 @@
 {% if not insight %}
 <div class="insights-head">
   <div class="insight-header">
-    <div class="eyebrow eyebrow-ai">{{ m.icon('sparkle', 14) }} {{ 'Weekly review' if kind == 'weekly' else 'Daily digest' }}</div>
     <h1 class="insight-title">{{ 'Weekly review' if kind == 'weekly' else 'Daily digest' }}</h1>
   </div>
   <div class="insight-actions">
-    <div class="seg" role="group" aria-label="Kind">
-      <a class="seg-btn" href="/insights">The paper</a>
-      <a class="seg-btn{% if kind == 'daily' %} on{% endif %}" href="/insights/digest">Digest</a>
-      <a class="seg-btn{% if kind == 'weekly' %} on{% endif %}" href="/insights/weekly">Weekly review</a>
-      <a class="seg-btn" href="/insights/world-brief" hx-boost="false">World Brief</a>
-    </div>
+    {% with brief_kind=kind %}{% include "partials/briefings_switch.html" %}{% endwith %}
   </div>
 </div>
 <section class="card insight-card">
@@ -29,18 +23,12 @@
 {% else %}
 <header class="insights-head">
   <div class="insight-header">
-    <div class="eyebrow eyebrow-ai">{{ m.icon('sparkle', 14) }} {{ 'Weekly review' if insight.kind == 'weekly' else 'Daily digest' }}</div>
     <h1 class="insight-title">{% if insight.kind == 'daily' %}{{ insight.period|date_long }}{% else %}{{ insight.title or insight.period }}{% endif %}</h1>
     {% if insight.title and insight.kind == 'daily' and insight.title != summary and insight.period not in insight.title %}<p class="insight-lede">{{ insight.title }}</p>{% endif %}
     {% if summary %}<p class="insight-summary">{{ summary }}</p>{% endif %}
   </div>
   <div class="insight-actions">
-    <div class="seg" role="group" aria-label="Kind">
-      <a class="seg-btn" href="/insights">The paper</a>
-      <a class="seg-btn{% if kind == 'daily' %} on{% endif %}" href="/insights/digest">Digest</a>
-      <a class="seg-btn{% if kind == 'weekly' %} on{% endif %}" href="/insights/weekly">Weekly review</a>
-      <a class="seg-btn" href="/insights/world-brief" hx-boost="false">World Brief</a>
-    </div>
+    {% with brief_kind=kind %}{% include "partials/briefings_switch.html" %}{% endwith %}
     {% if history %}
     <details class="menu">
       <summary class="btn" aria-haspopup="menu">Earlier {{ m.icon('chevron-down', 14) }}</summary>

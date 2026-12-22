@@ -15,15 +15,13 @@
 {% block title %}Daily World Brief · Pensieve{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ static('world-brief.css') }}">{% endblock %}
 {% block body %}
-<div class="app page" id="app">
-  {{ shell.topbar(user, 'insights') }}
+<div class="app page" id="app" data-pane="list" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+  <div class="panes">
+  {{ shell.sidebar() }}
+  <div class="pane-page">
+  {{ shell.topbar('World Brief') }}
   <main id="main" class="page-body wb" tabindex="-1">
-    <nav class="wb-nav seg" aria-label="Insights" hx-boost="false">
-      <a class="seg-btn" href="/insights">The paper</a>
-      <a class="seg-btn" href="/insights/digest">Digest</a>
-      <a class="seg-btn" href="/insights/weekly">Weekly review</a>
-      <a class="seg-btn on" href="/insights/world-brief" aria-current="page">World Brief</a>
-    </nav>
+    {% with brief_kind='world' %}{% include "partials/briefings_switch.html" %}{% endwith %}
     <header class="wb-masthead">
       <h1>Daily World Brief</h1>
       {% if edition_date or history %}
@@ -56,7 +54,7 @@
           <p class="wb-kicker">Lead story</p>
           <h2><a href="#lead-story" hx-boost="false">{{ lead.headline }}</a></h2>
           <p class="wb-lead-deck">{{ lead.narration or lead.summary }}{{ citation_pills(lead, 'narration' if lead.narration else 'summary') }}</p>
-          {% include "partials/edition_listen.html" %}
+          {% with compact=False %}{% include "partials/edition_listen.html" %}{% endwith %}
           {% if sections|length == 1 %}
           <p class="wb-edition-scope chip">Edition scope <strong>{{ sections[0].label }}</strong></p>
           {% endif %}
@@ -233,7 +231,8 @@
     </footer>
     {% endif %}
   </main>
-  {{ shell.tabbar('insights') }}
+  </div>
+  </div>
   {{ shell.overlays() }}
 </div>
 {% endblock %}

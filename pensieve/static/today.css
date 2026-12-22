@@ -1,0 +1,117 @@
+/* Today (partials/today.html). One markup, two layouts: the whole width while nothing is open, and a plain list once
+   a story is (.app[data-story], set by reader.js). Phones show one pane at a time, so the list is always the page. */
+@layer tokens, base, components, layout, utilities;
+
+@layer layout {
+  .app[data-view="today"] .pane-list { overflow-y: auto; }
+  .today { padding-bottom: 48px; }
+  .today .list-body { flex: none; overflow: visible; }
+  .today .pane-head { min-height: 0; padding: 0; background: none; gap: 2px; }
+  .today-top { display: flex; align-items: flex-start; gap: 12px; }
+  .today-title { flex: 1; min-width: 0; }
+  .edition-listen.is-icon { flex-wrap: nowrap; }
+
+  /* The bar: as wide as the day, cut by section, filled by what is read. */
+  .strip { display: flex; gap: 6px; }
+  .seg-link { flex-basis: 0; min-width: 82px; padding: 6px 0 4px; color: var(--muted); text-decoration: none; }
+  .seg-link i { display: block; height: 8px; border-radius: 2px; background: var(--track); overflow: hidden; }
+  .seg-link b { display: block; height: 100%; background: var(--accent); transition: width 0.25s ease-out; }
+  .seg-link span { display: flex; gap: 4px; margin-top: 7px; font-size: var(--text-sm); }
+  .seg-link u { min-width: 0; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .seg-link em { font-style: normal; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .seg-link:hover { color: var(--ink); }
+
+  .sec { scroll-margin-top: 12px; }
+  .sech { display: flex; align-items: center; }
+  .sech h2 { flex: 1; min-width: 0; font-size: 16px; font-weight: 700; }
+  .sech .btn { width: 32px; height: 32px; }
+  .sech .btn:disabled, .today-top .btn:disabled { opacity: 0.35; }
+  .rows, .trio, .front-side, .front-main { position: relative; }
+  /* A story on its way in: no "nothing open" in the meantime. */
+  #article[aria-busy="true"] .empty-state { visibility: hidden; }
+  .sec:focus { outline: none; }
+  .st.folded { display: none; }
+  .sec.unfolded .st.folded { display: block; }
+  .sec.unfolded .more { display: none; }
+  .more { display: block; height: 36px; padding: 0; border: 0; background: none; color: var(--accent); font-size: var(--text-md); font-weight: 600; cursor: pointer; }
+  .more:hover { color: var(--accent-ink); }
+
+  @media (min-width: 900px) {
+    /* ---- Nothing open: the page ---- */
+    .app[data-view="today"]:not([data-story]) .pane-list { flex: 1; width: auto; border-right: 0; }
+    .app[data-view="today"]:not([data-story]) :is(.pane-article, .pane-resizer[data-resize="list"]) { display: none; }
+    .app:not([data-story]) .today { max-width: 1480px; margin: 0 auto; padding: 28px 40px 56px; }
+    .app:not([data-story]) .today .list-title { font-size: 28px; }
+    .app:not([data-story]) .today .list-counts { font-size: var(--text-base); }
+    .app:not([data-story]) .strip { margin-top: 18px; }
+    .app:not([data-story]) .st { padding: 0; border: 0; background: none; }
+    .app:not([data-story]) .st:hover .item-title { color: var(--accent); }
+    .app:not([data-story]) .st.selected { background: var(--line-2); box-shadow: 0 0 0 8px var(--line-2); border-radius: 1px; }
+    .app:not([data-story]) .st:focus-visible { box-shadow: 0 0 0 6px var(--bg), 0 0 0 8px var(--accent); }
+    .app:not([data-story]) .st .item-snippet { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+    .app:not([data-story]) .front { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 0 48px; margin-top: 30px; }
+    .app:not([data-story]) .front .sech { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .app:not([data-story]) .front .sech:focus-within { position: static; width: auto; height: auto; clip: auto; grid-column: 1 / -1; }
+    .app:not([data-story]) .front .item-title { font-size: 15px; }
+    .app:not([data-story]) .lead .item-title { font-size: 40px; font-weight: 700; line-height: 1.08; letter-spacing: -0.022em; text-wrap: balance; }
+    .app:not([data-story]) .lead.read .item-title { font-weight: 500; }
+    .app:not([data-story]) .lead .item-snippet { margin-top: 12px; font-size: 18px; line-height: 1.5; -webkit-line-clamp: 4; }
+    .app:not([data-story]) .lead .item-meta { margin-top: 12px; }
+    .app:not([data-story]) .trio { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin-top: 26px; align-items: start; }
+    .app:not([data-story]) .trio .st { padding: 14px 0 18px; border-top: 1px solid var(--line); }
+    .app:not([data-story]) .front-side .st { padding: 14px 0; border-top: 1px solid var(--line); }
+    .app:not([data-story]) .front-side .st:first-child { padding-top: 4px; border-top: 0; }
+
+    .app:not([data-story]) .cols { columns: 3; column-gap: 40px; margin-top: 40px; }
+    .app:not([data-story]) .cols .sec { break-inside: avoid; padding-bottom: 30px; }
+    .app:not([data-story]) .cols .sech { height: 42px; padding-top: 4px; border-top: 2px solid var(--ink); }
+    .app:not([data-story]) .cols .st { padding: 7px 0; }
+    .app:not([data-story]) .cols .item-snippet { display: none; }
+
+    /* ---- A story is open: the same stories, one under the other ---- */
+    .app[data-view="today"][data-story] .story-close { display: inline-flex; }
+    .app[data-story] .today-top { padding: 14px 8px 8px 20px; }
+    .app[data-story] .today .list-title { font-size: 16px; }
+    .app[data-story] .today-top [data-settings] { display: none; }
+    .app[data-story] .strip { display: none; }
+    .app[data-story] .sech { position: sticky; top: 0; z-index: 2; padding: 4px 8px 4px 20px; background: var(--bg); border-bottom: 1px solid var(--line); }
+    .app[data-story] .sech h2 { font-size: var(--text-sm); font-weight: 600; color: var(--muted); letter-spacing: 0; }
+    .app[data-story] .more { width: 100%; padding: 0 20px; text-align: left; }
+  }
+  @media (min-width: 900px) and (max-width: 1159.98px) {
+    .app:not([data-story]) .cols { columns: 2; }
+    .app:not([data-story]) .today { padding: 20px 32px 48px; }
+    .app:not([data-story]) .lead .item-title { font-size: 34px; }
+    .app:not([data-story]) .front { gap: 0 36px; }
+    /* The menu button leads, as in every other list. */
+    .today-top { gap: 2px; }
+    .today-top .pane-head { display: contents; }
+    .today-top .nav-toggle { order: -1; margin: 0 6px 0 -8px; }
+    .today-top .grow { display: none; }
+    .app[data-story] .today-top { padding-left: 20px; }
+  }
+  @media (max-width: 899.98px) {
+    .today { padding: 0 20px 40px; }
+    .today .pane-head { min-height: 52px; padding: 0 8px; background: var(--bg); }
+    .today-title .list-title { font-size: 28px; white-space: normal; }
+    .today-title .list-counts { font-size: var(--text-base); }
+    .strip { margin: 14px -20px 0; padding: 0 20px; overflow-x: auto; scrollbar-width: none; }
+    .strip::-webkit-scrollbar { display: none; }
+    .seg-link { min-width: 92px; min-height: 44px; }
+    .sec { scroll-margin-top: calc(var(--bar-top, 52px) + 12px); }
+    .front { margin-top: 18px; }
+    .front .sech { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .cols { margin-top: 24px; }
+    .cols .sec { padding-bottom: 22px; }
+    .cols .sech { height: 48px; border-top: 2px solid var(--ink); }
+    .sech .btn { width: 44px; height: 44px; margin-right: -10px; }
+    .st { margin: 0 -20px; }
+    .cols .item-snippet { display: none; }
+    .cols .st:last-of-type { border-bottom: 0; }
+    .lead .item-title { font-size: 28px; font-weight: 700; line-height: 1.12; letter-spacing: -0.02em; }
+    .lead .item-snippet { margin-top: 8px; font-size: 16px; -webkit-line-clamp: 4; }
+    .lead .item-meta { margin-top: 8px; }
+    .more { height: 44px; }
+  }
+}

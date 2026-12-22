@@ -11,7 +11,7 @@
     <button type="button" class="btn btn-icon btn-sm btn-ghost" data-chat-close aria-label="Close the chat">{{ m.icon('close', 16) }}</button>
   </div>
   {% if not enabled %}
-  <p class="muted small chat-note">Chat is turned off. Turn it on in <a href="/manage/ai">Manage → AI and memory</a>.</p>
+  <p class="muted small chat-note">Chat is turned off. Turn it on in <a href="/manage/ai">Settings → AI</a>.</p>
   {% else %}
   {# One line: an empty thread must leave the list :empty (whitespace would count). #}
   <ol class="chat-log" aria-live="polite">{% for msg in thread %}{% include "partials/chat_message.html" %}{% endfor %}{% if running %}<li class="chat-msg chat-a" hx-get="/items/{{ item.id }}/chat" hx-trigger="every 3s" hx-target="#chat-{{ item.id }}" hx-swap="outerHTML"><p class="chat-status"><span class="live-dot"></span> Still answering your last question…</p></li>{% endif %}</ol>

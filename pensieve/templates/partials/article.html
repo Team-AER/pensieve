@@ -1,4 +1,5 @@
 {% import "_macros.html" as m %}
+{% set from_paper = open_copies is defined and open_copies %}
 {# Out of band when swapped into a reader page; left in place inside a full page (reader.js moves it to the pane head),
    where a boosted swap would otherwise look for #article-toolbar on the page being left and drop the toolbar. #}
 <div id="article-toolbar"{% if not (embedded is defined and embedded) %} hx-swap-oob="innerHTML"{% endif %} class="grow">
@@ -21,28 +22,32 @@
       <time datetime="{{ item.published_at.isoformat() }}" title="{{ item.published_at.strftime('%-d %b %Y, %H:%M') }}">{{ item.published_at|timeago }}</time>
       {% endif %}
       <span>{{ item.content_text|reading_time }}</span>
-      {% if ai and ai.content_type %}<span class="chip chip-sm" title="Content type, detected by AI">{{ ai.content_type|replace('_', ' ') }}</span>{% endif %}
-      {% if cluster and cluster.source_count > 1 %}<button type="button" class="sources" hx-get="/clusters/{{ cluster.id }}" hx-target="#article-cluster" hx-swap="innerHTML" aria-label="{{ cluster.source_count }} sources, show them">{{ cluster.source_count }} sources</button>{% endif %}
     </div>
     <h2 class="article-title" id="article-title-{{ item.id }}">{% if item.url %}<a class="plain" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title or '(untitled)' }}</a>{% else %}{{ item.title or '(untitled)' }}{% endif %}</h2>
-    <div id="tags-{{ item.id }}" class="tags-row">{% include "partials/tags.html" %}</div>
-    <a class="btn btn-sm" href="/discover/explore?item={{ item.id }}">Explore sources</a>
-    <div id="article-cluster" class="article-cluster"></div>
+    {% if copies is defined and copies|length > 1 %}
+    <nav class="source-tabs" aria-label="Who covers this story">
+      {% for c in copies %}<a class="source-tab{% if c.current %} on{% endif %}" href="/items/{{ c.id }}{{ '?from=paper' if from_paper }}" hx-get="/items/{{ c.id }}{{ '?from=paper' if from_paper }}" hx-target="#article" hx-swap="innerHTML show:#article:top" hx-push-url="false"{% if c.current %} aria-current="true"{% endif %}>{{ c.source }}</a>{% endfor %}
+    </nav>
+    {% endif %}
   </header>
+  <div id="summary-{{ item.id }}" class="summary-slot">{% if summary %}{% with pending=False, error=None %}{% include "partials/summary.html" %}{% endwith %}{% endif %}</div>
+  <div id="body-{{ item.id }}">{% include "partials/body.html" %}</div>
+  <footer class="story-end">
+    {% if paper_on %}{% include "partials/story_tune.html" %}{% endif %}
+    <div id="tags-{{ item.id }}" class="tags-row" aria-label="Tags">{% include "partials/tags.html" %}</div>
+  </footer>
   {% if related %}
   <aside class="memory" aria-labelledby="memory-{{ item.id }}">
-    <div class="memory-label" id="memory-{{ item.id }}">Related in your reading</div>
+    <h3 class="memory-label" id="memory-{{ item.id }}">Related in your reading</h3>
     {% for r in related %}
     <div class="memory-row">
-      <a href="/items/{{ r.item.id }}" hx-get="/items/{{ r.item.id }}" hx-target="#article" hx-swap="innerHTML show:#article:top">{{ r.item.title or '(untitled)' }}</a>
+      <a href="/items/{{ r.item.id }}" hx-get="/items/{{ r.item.id }}" hx-target="#article" hx-swap="innerHTML show:#article:top" hx-push-url="false">{{ r.item.title or '(untitled)' }}</a>
       {% if r.item.published_at %}<span class="faint">{{ r.item.published_at|timeago }}</span>{% endif %}
       {% if r.note and (r.note.body or r.note.quote) %}<div class="memory-note muted">Your note: {{ (r.note.body or r.note.quote)|truncate(140) }}</div>{% endif %}
     </div>
     {% endfor %}
   </aside>
   {% endif %}
-  <div id="summary-{{ item.id }}" class="summary-slot">{% if ai and ai.summary %}{% with pending=False, error=None %}{% include "partials/summary.html" %}{% endwith %}{% endif %}</div>
-  <div id="chat-slot-{{ item.id }}" class="chat-slot"{% if has_chat is defined and has_chat %} hx-get="/items/{{ item.id }}/chat?collapsed=1" hx-trigger="load" hx-swap="innerHTML"{% endif %}></div>
-  <div id="body-{{ item.id }}">{% include "partials/body.html" %}</div>
   <section id="notes-{{ item.id }}" class="notes" aria-label="Notes">{% include "partials/notes.html" %}</section>
+  <div id="chat-slot-{{ item.id }}" class="chat-slot"{% if has_chat is defined and has_chat %} hx-get="/items/{{ item.id }}/chat?collapsed=1" hx-trigger="load" hx-swap="innerHTML"{% endif %}></div>
 </article>

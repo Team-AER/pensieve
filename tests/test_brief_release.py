@@ -38,7 +38,7 @@ async def test_gateway_audio_is_owned_and_bound_to_revision(client, session, use
     params = {"revision": brief_audio.audio_revision(edition), "chapter": "0"}
     headers = await login(client, user)
     assert (await client.post(path, headers=headers, data=params)).status_code == 503
-    assert "data-listen>Listen" not in (await client.get("/insights/world-brief")).text
+    assert "data-listen-label" not in (await client.get("/insights/world-brief")).text
     assert calls == []
 
     async def failed_second(text, voice, model):
@@ -65,7 +65,7 @@ async def test_gateway_audio_is_owned_and_bound_to_revision(client, session, use
     ]
     page = await client.get("/insights/world-brief", headers=headers)
     assert "A summary." in page.text and "[7, 9]" not in page.text
-    assert "data-listen>Listen" in page.text and "narration_voice" not in page.text
+    assert "data-listen-label>Listen" in page.text and "narration_voice" not in page.text
     assert '<p>A summary.</p>' in page.text and '<p>A summary. Why it matters.' not in page.text
     preferences = await client.get("/manage/account")
     assert 'value="am_michael" selected' in preferences.text

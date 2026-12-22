@@ -1,10 +1,16 @@
 (() => {
+  if (window.__pensieveAudio) return; // boosted pages run this file again
+  window.__pensieveAudio = true;
   let active;
   const labels = {idle: 'Listen', loading: 'Listen', playing: 'Pause', paused: 'Resume'};
 
   function show(player, state, message = '') {
     player.state = state;
-    player.button.textContent = labels[state];
+    player.button.dataset.state = state;
+    player.button.title = labels[state];
+    player.button.setAttribute('aria-label', labels[state]);
+    const label = player.button.querySelector('[data-listen-label]');
+    if (label) label.textContent = labels[state];
     player.button.disabled = state === 'loading';
     player.status.textContent = message;
   }
