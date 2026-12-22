@@ -75,6 +75,11 @@ Pensieve exposes Google Reader and Fever-compatible sync APIs for clients such a
 Create credentials under **Settings → All settings → API tokens** and follow the client’s custom-server configuration.
 Tokens also support programmatic saving; keep them private.
 
+Google Reader items also carry a non-standard `pensieve` object that other clients ignore: your AI
+summary (`summary.bullets`, `summary.whyItMatters`, `summary.model`, `summary.generatedAt`), the AI tags
+with their confidence (`tags`), and the extracted Reader view (`readerHtml`) when it holds meaningfully
+more text than the feed. Keys without data, and the whole object when empty, are left out.
+
 ## Unfollow, pause and restore
 
 **Unfollow** stops polling and removes a feed from the reader's subscription lists, unread counts,

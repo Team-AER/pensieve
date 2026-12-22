@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from urllib.parse import quote
 
 from sqlalchemy import select
 
 from pensieve import models
+from pensieve.ai.insights import render_summary
 from pensieve.syncapi.common import (
     ITEM_TAG_PREFIX,
     item_hex_id,
@@ -18,6 +20,7 @@ from pensieve.syncapi.common import (
     parse_stream,
     to_usec,
 )
+from pensieve.syncapi.greader import _reader_ext
 from tests.test_syncapi_helpers import auth, fresh_feed, make_second_user, seed, state_of
 
 API = "/reader/api/0"
@@ -568,6 +571,128 @@ async def test_second_user_sees_nothing(client, session, user):
     )
     assert r.status_code == 404
     assert await fresh_feed(session, d.feed_a.id) is not None
+
+
+# ---------------------------------------------------------------------------
+# Pensieve extension ("pensieve" object on each item)
+# ---------------------------------------------------------------------------
+
+SUMMARY_AT = datetime(2026, 12, 1, 9, 30, 0, tzinfo=UTC)
+LONG_READER = "".join(
+    f"<p>Paragraph {n} of the full article, with enough words to count.</p>" for n in range(20)
+)
+
+
+def _by_title(payload: dict) -> dict[str, dict]:
+    return {i["title"]: i for i in payload["items"]}
+
+
+async def test_stream_contents_pensieve_extension(client, session, user):
+    d = await seed(session, user)
+    a1_ai = await session.get(models.ItemAI, (user.id, d.a1.id))
+    a1_ai.summary = render_summary(["First point.", "Second point.", "Third point."], "It changes the build.")
+    a1_ai.model = "google/gemma-4-test"
+    a1_ai.generated_at = SUMMARY_AT
+    session.add_all(
+        [
+            # Tagged without a confidence (defaults to 1.0), no summary.
+            models.ItemAI(user_id=user.id, item_id=d.a3.id, tags=["python"], confidences={}),
+            # Summary with the why-it-matters turned off; no tags.
+            models.ItemAI(
+                user_id=user.id,
+                item_id=d.c1.id,
+                tags=[],
+                confidences={},
+                summary=render_summary(["Only bullet."], ""),
+                model="google/gemma-4-test",
+                generated_at=SUMMARY_AT,
+            ),
+        ]
+    )
+    d.b2.reader_html = LONG_READER  # much longer than "Body of b2": rides along
+    d.a2.reader_html = "<p>Body of a2, a little longer.</p>"  # not meaningfully longer: omitted
+    # Another user's summary of a2 must never reach this user.
+    other, _, _ = await make_second_user(session)
+    session.add(models.ItemAI(user_id=other.id, item_id=d.a2.id, tags=["rust"], summary="- Not yours."))
+    await session.commit()
+
+    url = f"{API}/stream/contents/{quote(READING_LIST, safe='')}"
+    items = _by_title((await client.get(url, headers=auth(d.token), params={"n": 10})).json())
+
+    a1 = items["Item a1"]
+    assert a1["pensieve"] == {
+        "summary": {
+            "bullets": ["First point.", "Second point.", "Third point."],
+            "whyItMatters": "It changes the build.",
+            "model": "google/gemma-4-test",
+            "generatedAt": int(SUMMARY_AT.timestamp()),
+        },
+        "tags": [{"name": "rust", "confidence": 0.9}],
+    }
+    assert "user/-/label/AI: rust" in a1["categories"]  # the label keeps its prefix, the extension does not
+    assert a1["summary"]["content"] == "<p>Body of a1</p>"  # the standard body is untouched
+
+    assert items["Item a3"]["pensieve"] == {"tags": [{"name": "python", "confidence": 1.0}]}
+    c1 = items["Item c1"]["pensieve"]
+    assert c1 == {
+        "summary": {
+            "bullets": ["Only bullet."],
+            "model": "google/gemma-4-test",
+            "generatedAt": int(SUMMARY_AT.timestamp()),
+        }
+    }
+    assert items["Item b2"]["pensieve"] == {"readerHtml": LONG_READER}
+    assert "pensieve" not in items["Item a2"]  # short reader page, other user's AI row only
+
+    # The by-id endpoint carries the same extension.
+    r = await client.post(
+        f"{API}/stream/items/contents",
+        headers=auth(d.token),
+        data={"i": [item_tag_id(d.a1.id), item_tag_id(d.b2.id)]},
+    )
+    by_id = _by_title(r.json())
+    assert by_id["Item a1"]["pensieve"] == a1["pensieve"]
+    assert by_id["Item b2"]["pensieve"] == {"readerHtml": LONG_READER}
+
+
+async def test_pensieve_extension_omitted_without_data(client, session, user):
+    d = await seed(session, user)
+    a1_ai = await session.get(models.ItemAI, (user.id, d.a1.id))
+    a1_ai.tags, a1_ai.confidences, a1_ai.summary = [], {}, "  \n  "  # blank summary and no tags
+    await session.commit()
+    url = f"{API}/stream/contents/{quote(READING_LIST, safe='')}"
+    body = (await client.get(url, headers=auth(d.token), params={"n": 10})).json()
+    assert len(body["items"]) == 5
+    assert all("pensieve" not in i for i in body["items"])
+
+
+def _reader_item(feed_text: str, reader_text: str) -> models.Item:
+    return models.Item(
+        content_html=f"<p>{feed_text}</p>", content_text=feed_text, reader_html=f"<p>{reader_text}</p>"
+    )
+
+
+def test_reader_html_only_when_meaningfully_longer():
+    assert _reader_ext(models.Item(content_html="<p>x</p>", content_text="x", reader_html=None)) is None
+    # +200 chars over an empty feed body is enough.
+    assert _reader_ext(_reader_item("", "r" * 200)) == "<p>" + "r" * 200 + "</p>"
+    assert _reader_ext(_reader_item("", "r" * 199)) is None
+    # 1000 chars of feed text: 1250 is +250 but under 1.5x; 1500 clears both.
+    assert _reader_ext(_reader_item("f" * 1000, "r" * 1250)) is None
+    assert _reader_ext(_reader_item("f" * 1000, "r" * 1500)) is not None
+    # A short feed body: 1.5x is not enough without the +200.
+    assert _reader_ext(_reader_item("f" * 100, "r" * 250)) is None
+    # Markup does not count as text.
+    assert _reader_ext(_reader_item("", "<b></b>" * 100)) is None
+    # Long pages: settled by their beginning, or by the whole page when the text comes late.
+    assert _reader_ext(_reader_item("", "<p>word</p>" * 5000)) is not None
+    assert _reader_ext(_reader_item("", "<span></span>" * 2000 + "r" * 300)) is not None
+    assert _reader_ext(_reader_item("", "<span></span>" * 2000 + "r" * 150)) is None
+    # Feed text falls back to the HTML when content_text is empty.
+    item = models.Item(
+        content_html="<p>" + "f" * 400 + "</p>", content_text="", reader_html="<p>" + "r" * 500 + "</p>"
+    )
+    assert _reader_ext(item) is None
 
 
 def test_parse_stream_normalises_user_segment():
