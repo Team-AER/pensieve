@@ -1,4 +1,4 @@
-"""The daily paper, the analytics digest, the weekly review and stored insights."""
+"""Today (the daily paper), the analytics digest, the weekly review and stored insights."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,19 +17,18 @@ from pensieve import queue
 from pensieve.ai import brief_audio, paper
 from pensieve.ai import insights as ai_insights
 from pensieve.ai.common import ai_on
-from pensieve.ai.memory import record_correction
 from pensieve.config import get_settings
-from pensieve.models import AIJob, Feed, Folder, Insight, Item, ItemAI, Tag, User
-from pensieve.web.chat import chatted_items
-from pensieve.web.queries import parse_uuid, set_read, user_owns_items, with_copies
-from pensieve.web.templating import DB, CsrfUser, CurrentUser, hx_trigger, is_htmx, render
+from pensieve.models import Feed, Folder, Insight, Item, Tag, User
+from pensieve.web.queries import parse_uuid, set_read, unread_state_ids, user_owns_items, with_copies
+from pensieve.web.reader import View, list_options, nav_data
+from pensieve.web.templating import DB, CsrfUser, CurrentUser, hx_trigger, in_panel, is_htmx, render
+from pensieve.web.undo import save_undo
 
 log = logging.getLogger(__name__)
 router = APIRouter()
 
 PAPER_STALE = timedelta(minutes=10)
 """An edition older than this is recompiled when opened; compiling is a few queries, never a model call."""
-SUMMARY_MAX_POLLS = 30  # x 2 s: give up after a minute and offer a retry instead of polling forever
 MISSING_CHUNK = 40
 VOLUME_DAYS = 7  # the Customize panel's "~20 a day" next to each source
 
@@ -88,6 +87,8 @@ async def _render_insight(
         "summary": body.get("summary") or "",
         "history": await _history(session, user, ["daily", "weekly"]),
         "queued": request.query_params.get("queued") == "1",
+        "view": View("briefings", title="Briefings"),
+        "nav": await nav_data(session, user, View("briefings")),
     }
     return render(request, "insights.html", ctx, partial="partials/insight_body.html", user=user)
 
@@ -132,22 +133,8 @@ def _body(edition: Insight) -> dict[str, Any]:
     return copy.deepcopy(edition.body or {})
 
 
-def _stories(body: dict[str, Any]) -> list[dict]:
-    return [s for sec in body.get("sections") or [] for s in [*sec.get("stories", []), *sec.get("brief", [])]]
-
-
 def _missing_summaries(body: dict[str, Any]) -> int:
-    return sum(1 for story in _stories(body) if not story.get("summary"))
-
-
-def _tune_lines(config: dict[str, Any], body: dict[str, Any], feeds: dict[str, str]) -> dict[str, str]:
-    """story key -> its tuning line ("AI +1 · Alpha +0.5"), for every story of the edition."""
-    out: dict[str, str] = {}
-    for story in _stories(body):
-        line = paper.tune_summary(config, story, feeds)
-        if line:
-            out[story["key"]] = line
-    return out
+    return sum(1 for story in paper.edition_stories(body) if not story.get("summary"))
 
 
 def _tuned_rows(config: dict[str, Any], feeds: list[Feed]) -> dict[str, list[dict]]:
@@ -194,13 +181,10 @@ async def _source_rows(session: AsyncSession, user: User, feeds: list[Feed]) -> 
     return rows
 
 
-async def _paper_ctx(
-    request: Request, session: AsyncSession, user: User, edition: Insight | None
-) -> dict[str, Any]:
-    body = dict(edition.body or {}) if edition else {}
-    is_today = bool(edition and edition.period == paper.today().isoformat())
-    if is_today:
-        body = await paper.without_read(session, user.id, body)  # read anywhere: off today's paper
+async def layout_ctx(session: AsyncSession, user: User) -> dict[str, Any]:
+    """What Settings → Today edits: the layout, the sources with their limits, tuning and summary preferences."""
+    edition = await paper.get_edition(session, user, paper.today())
+    body = (edition.body or {}) if edition else {}
     config = paper.paper_config(user)
     feeds = list(await session.scalars(select(Feed).where(Feed.user_id == user.id).order_by(Feed.title)))
     vocab = list(
@@ -212,42 +196,60 @@ async def _paper_ctx(
         await session.scalars(select(Folder.name).where(Folder.user_id == user.id).order_by(Folder.name))
     )
     present = [s["key"] for s in body.get("sections") or []]
-    script = None
-    if edition is not None and get_settings().world_brief_speech_model:
-        script = await session.scalar(select(Insight).where(
-            Insight.user_id == user.id, Insight.period == edition.period, Insight.kind == brief_audio.PAPER_NARRATION,
-        ))
-    voice = brief_audio.preferred_voice(user)
-    if script is not None and not await brief_audio.is_ready(script, voice):
-        script = None
     return {
         "edition": edition,
-        "kind": "paper",
-        "body": body,
-        "sections": body.get("sections") or [],
         "config": config,
         "section_rows": _section_rows(config, vocab, folders, present),
-        "feeds": feeds,
         "sources": await _source_rows(session, user, feeds),
         "muted": set(config["muted_feeds"]),
         "held_back": body.get("held_back") or [],
-        "history": await _history(session, user, ["paper"]),
-        "is_today": is_today,
         "paper_on": ai_on(user, "paper"),
         "summaries_on": ai_on(user, "summarize_items"),
         "summary_prefs": ai_insights.summary_prefs(user),
         "tuned": _tuned_rows(config, feeds),
-        "tune_lines": _tune_lines(config, body, {str(f.id): (f.title or f.url) for f in feeds}),
         "missing_summaries": _missing_summaries(body),
-        "chat_on": ai_on(user, "chat"),
-        "chatted": await chatted_items(session, user, [s.get("item_id") for s in _stories(body)]),
-        "queued": request.query_params.get("queued") == "1",
-        "saved": request.query_params.get("saved") == "1",
-        "summaries_queued": request.query_params.get("summaries") or "",
+    }
+
+
+async def _listen_ctx(session: AsyncSession, user: User, edition: Insight | None) -> dict[str, Any]:
+    script = None
+    if edition is not None and get_settings().world_brief_speech_model:
+        script = await session.scalar(
+            select(Insight).where(
+                Insight.user_id == user.id,
+                Insight.period == edition.period,
+                Insight.kind == brief_audio.PAPER_NARRATION,
+            )
+        )
+    voice = brief_audio.preferred_voice(user)
+    if script is not None and not await brief_audio.is_ready(script, voice):
+        script = None
+    return {
         "audio_edition": script,
         "audio_chapters": len(brief_audio.chapter_texts(script)) if script else 0,
         "audio_voice": voice,
         "speech_revision": brief_audio.audio_revision(script) if script else "",
+    }
+
+
+async def _today_ctx(
+    request: Request, session: AsyncSession, user: User, edition: Insight | None
+) -> dict[str, Any]:
+    body = await paper.with_read_state(session, user.id, (edition.body or {}) if edition else {})
+    sections = body["sections"]
+    is_today = bool(edition and edition.period == paper.today().isoformat())
+    return {
+        "edition": edition,
+        "sections": sections,
+        "total": sum(s["count"] for s in sections),
+        "unread": sum(s["unread"] for s in sections),
+        "config": paper.paper_config(user),
+        "held_back": body.get("held_back") or [],
+        "history": await _history(session, user, ["paper"]),
+        "is_today": is_today,
+        "paper_on": ai_on(user, "paper"),
+        "saved": request.query_params.get("saved") == "1",
+        **await _listen_ctx(session, user, edition),
     }
 
 
@@ -265,24 +267,36 @@ async def _fresh_edition(session: AsyncSession, user: User, *, force: bool = Fal
     return edition
 
 
-async def _render_paper(request: Request, session: AsyncSession, user: User, edition: Insight | None):
-    ctx = await _paper_ctx(request, session, user, edition)
-    return render(request, "insights.html", ctx, partial="partials/paper_body.html", user=user)
-
-
-async def _paper_update(request: Request, session: AsyncSession, user: User, edition: Insight, *events: str):
-    """After a story changes: the whole paper again (counts, chips, sections), swapped into #insight."""
+async def render_today(
+    request: Request,
+    session: AsyncSession,
+    user: User,
+    edition: Insight | None,
+    *,
+    article_html: str | None = None,
+):
+    """An edition in the reader page: the whole width while no story is open, a list beside the story after."""
+    view = View("today", title="Today")
+    ctx = await _today_ctx(request, session, user, edition)
+    ctx.update(
+        view=view,
+        opts=list_options(request),
+        list_url=("/insights?refresh=1" if ctx["is_today"] or edition is None else f"/insights/{edition.id}"),
+        article_html=article_html,
+        pane="article" if article_html else "list",
+        chat_on=ai_on(user, "chat"),
+    )
     if not is_htmx(request):
-        return RedirectResponse(f"/insights/{edition.id}", status_code=303)
-    ctx = await _paper_ctx(request, session, user, edition)
-    headers = {**hx_trigger(*events), "HX-Retarget": "#insight", "HX-Reswap": "innerHTML"}
-    return render(request, "partials/paper_body.html", ctx, user=user, headers=headers)
+        ctx["nav"] = await nav_data(session, user, view)
+    return render(request, "reader.html", ctx, partial="partials/today.html", user=user)
 
 
 @router.get("/insights")
-async def paper_today(request: Request, user: CurrentUser, session: DB):
+async def paper_today(
+    request: Request, user: CurrentUser, session: DB, *, article_html: Annotated[str | None, Depends(lambda: None)] = None
+):
     edition = await _fresh_edition(session, user, force=request.query_params.get("refresh") == "1")
-    return await _render_paper(request, session, user, edition)
+    return await render_today(request, session, user, edition, article_html=article_html)
 
 
 @router.get("/insights/{insight_id}")
@@ -294,7 +308,7 @@ async def by_id(request: Request, insight_id: uuid.UUID, user: CurrentUser, sess
         if insight.opened_at is None:
             insight.opened_at = datetime.now(UTC)
             await session.commit()
-        return await _render_paper(request, session, user, insight)
+        return await render_today(request, session, user, insight)
     return await _render_insight(request, session, user, insight, insight.kind)
 
 
@@ -305,12 +319,9 @@ async def _edition_or_404(session: AsyncSession, user: User, insight_id: uuid.UU
     return row
 
 
-def _find_story(body: dict[str, Any], key: str) -> tuple[dict | None, dict | None]:
-    for section in body.get("sections") or []:
-        for story in [*section.get("stories", []), *section.get("brief", [])]:
-            if story.get("key") == key:
-                return section, story
-    return None, None
+def _settings_done(request: Request, msg: str = "today_saved", panel_page: str = "/manage/today") -> Response:
+    """Where a change to Today's layout lands: back in the settings panel it came from, else on Today."""
+    return RedirectResponse(f"{panel_page}?msg={msg}" if in_panel(request) else "/?saved=1", status_code=303)
 
 
 async def _save_paper_config(session: AsyncSession, user: User, config: dict[str, Any]) -> None:
@@ -341,210 +352,15 @@ async def save_paper_settings(request: Request, user: CsrfUser, session: DB):
     if ai_on(user, "paper"):
         await paper.daily_paper(session, user, paper.today(), config=config)
     await session.commit()
-    return RedirectResponse("/insights?saved=1", status_code=303)
-
-
-async def _feed_titles(session: AsyncSession, user: User) -> dict[str, str]:
-    rows = await session.execute(select(Feed.id, Feed.title).where(Feed.user_id == user.id))
-    return {str(fid): title for fid, title in rows.all()}
-
-
-def _story_ctx(
-    user: User, edition: Insight, section: dict | None, story: dict, feeds: dict[str, str]
-) -> dict:
-    config = paper.paper_config(user)
-    return {
-        "edition": edition,
-        "config": config,
-        "section": section,
-        "story": story,
-        "summary_prefs": ai_insights.summary_prefs(user),
-        "tune_line": paper.tune_summary(config, story, feeds),
-        "chat_on": ai_on(user, "chat"),
-        "hx_open": True,  # the reader acted inside the expanded story: the swapped-in row must stay open
-    }
-
-
-def _summary_ctx(
-    user: User, edition: Insight, story: dict, *, pending: bool, error: str | None, n: int
-) -> dict:
-    return {
-        "edition": edition,
-        "story": story,
-        "pending": pending,
-        "error": error,
-        "n": n,
-        "config": paper.paper_config(user),
-        "summary_prefs": ai_insights.summary_prefs(user),
-    }
-
-
-def _story_or_404(body: dict[str, Any], key: str) -> tuple[dict | None, dict]:
-    section, story = _find_story(body, key)
-    if story is None:
-        raise HTTPException(status_code=404, detail="Story not found")
-    return section, story
-
-
-@router.post("/insights/paper/{insight_id}/tune")
-async def tune_story(
-    request: Request,
-    insight_id: uuid.UUID,
-    user: CsrfUser,
-    session: DB,
-    key: Annotated[str, Form()],
-    direction: Annotated[str, Form()],
-):
-    """ "More of this" / "less of this" / reset for one story: steps its tag and feeds in the reader's tuning,
-    records a correction for the profile, and recompiles today's edition so the next open reflects it."""
-    edition = await _edition_or_404(session, user, insight_id)
-    if direction not in paper.TUNE_DIRECTIONS:
-        raise HTTPException(status_code=400, detail="Unknown direction")
-    body = _body(edition)
-    section, story = _story_or_404(body, key)
-    config = paper.apply_tune(paper.paper_config(user), story, direction)
-    await _save_paper_config(session, user, config)
-    feeds = await _feed_titles(session, user)
-    names = [story.get("tag") or "", *[feeds.get(f["id"], "") for f in story.get("feeds") or []]]
-    what = ", ".join(x for x in names if x)
-    await record_correction(
-        session,
-        user,
-        "paper_story",
-        story["item_id"],
-        "preference",
-        None if direction == "reset" else story.get("title"),
-        f"{direction} of: {what}" if direction != "reset" else f"reset: {what}",
-    )
-    story["boost"] = paper.story_boost(story, config["tuning"])
-    edition.body = body
-    if ai_on(user, "paper") and edition.period == paper.today().isoformat():
-        await paper.daily_paper(session, user, paper.today(), config=config)
-    await session.commit()
-    ctx = _story_ctx(user, edition, section, story, feeds)
-    if is_htmx(request):
-        headers = hx_trigger(f"paper-tuned-{direction}")
-        return render(request, "partials/paper_story.html", ctx, user=user, headers=headers)
-    return RedirectResponse(f"/insights/{edition.id}", status_code=303)
-
-
-@router.post("/insights/paper/{insight_id}/rewrite")
-async def rewrite_summary(
-    request: Request,
-    insight_id: uuid.UUID,
-    user: CsrfUser,
-    session: DB,
-    key: Annotated[str, Form()],
-    note: Annotated[str, Form()] = "",
-):
-    """The reader rejects a story's summary (usually its why-it-matters): record what was wrong and queue a
-    rewrite that carries their note. Returns the story's summary block, polling until the rewrite lands."""
-    edition = await _edition_or_404(session, user, insight_id)
-    body = _body(edition)
-    _section, story = _story_or_404(body, key)
-    item_id = parse_uuid(story.get("summary_item_id") or story["item_id"])
-    if item_id is None or not await user_owns_items(session, user.id, [item_id]):
-        raise HTTPException(status_code=404, detail="Item not found")
-    note = " ".join(note.split())[:400]
-    old = story.get("summary") or None
-    await record_correction(
-        session, user, "item_summary", item_id, "why_it_matters", old, note or "off-target"
-    )
-    error = None
-    stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
-    try:
-        await queue.enqueue(
-            queue.AI_SUMMARIZE_ITEM,
-            str(user.id),
-            str(item_id),
-            note,
-            _job_id=queue.job_id_for(queue.AI_SUMMARIZE_ITEM, f"{item_id}:rewrite:{stamp}"),
-        )
-    except Exception as exc:  # noqa: BLE001
-        log.warning("could not enqueue rewrite for %s: %s", item_id, exc)
-        error = "The AI queue is unavailable right now."
-    story["summary"] = None
-    story["summary_item_id"] = str(item_id)
-    story["rewrite_of"] = old
-    edition.body = body
-    await session.commit()
-    ctx = _summary_ctx(user, edition, story, pending=error is None, error=error, n=1)
-    return render(request, "partials/paper_summary.html", ctx, user=user)
-
-
-@router.post("/insights/paper/{insight_id}/summarize")
-async def summarize_story(
-    request: Request, insight_id: uuid.UUID, user: CsrfUser, session: DB, key: Annotated[str, Form()]
-):
-    """ "Summarize now" for one story of the paper (its representative item); polls the paper-native block."""
-    edition = await _edition_or_404(session, user, insight_id)
-    body = _body(edition)
-    _section, story = _story_or_404(body, key)
-    item_id = parse_uuid(story["item_id"])
-    if item_id is None or not await user_owns_items(session, user.id, [item_id]):
-        raise HTTPException(status_code=404, detail="Item not found")
-    ai = await session.get(ItemAI, (user.id, item_id))
-    error = None
-    if not (ai and ai.summary):
-        try:
-            job_id = queue.job_id_for(queue.AI_SUMMARIZE_ITEM, item_id)
-            await queue.enqueue(queue.AI_SUMMARIZE_ITEM, str(user.id), str(item_id), _job_id=job_id)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("could not enqueue summary for %s: %s", item_id, exc)
-            error = "The AI queue is unavailable right now."
-    else:
-        story["summary"], story["summary_item_id"] = ai.summary, str(item_id)
-        story.pop("rewrite_of", None)
-        edition.body = body
-        await session.commit()
-    pending = not (ai and ai.summary) and not error
-    ctx = _summary_ctx(user, edition, story, pending=pending, error=error, n=1)
-    return render(request, "partials/paper_summary.html", ctx, user=user)
-
-
-@router.get("/insights/paper/{insight_id}/summary")
-async def poll_story_summary(
-    request: Request, insight_id: uuid.UUID, user: CurrentUser, session: DB, key: str, n: int = 0
-):
-    """Polled every 2 s by the paper's summary block until the queued summary or rewrite has landed."""
-    edition = await _edition_or_404(session, user, insight_id)
-    body = _body(edition)
-    _section, story = _story_or_404(body, key)
-    item_id = parse_uuid(story.get("summary_item_id") or story["item_id"])
-    ai = await session.get(ItemAI, (user.id, item_id)) if item_id else None
-    error = None
-    ready = bool(ai and ai.summary and ai.summary != story.get("rewrite_of"))
-    if ready:
-        story["summary"], story["summary_item_id"] = ai.summary, str(item_id)
-        story.pop("rewrite_of", None)
-        edition.body = body
-        await session.commit()
-    else:
-        job = await session.scalar(
-            select(AIJob)
-            .where(AIJob.kind == "summarize", AIJob.target_id == item_id, AIJob.user_id == user.id)
-            .order_by(AIJob.created_at.desc())
-            .limit(1)
-        )
-        recent = (
-            job is not None
-            and job.finished_at
-            and (datetime.now(UTC) - job.finished_at) < timedelta(minutes=5)
-        )
-        if job is not None and job.status in {"failed", "partial"} and recent:
-            error = "The summary failed: " + (job.last_error or "the AI gateway did not answer.")[:160]
-        elif n >= SUMMARY_MAX_POLLS:
-            error = "The summary is taking longer than usual."
-    ctx = _summary_ctx(user, edition, story, pending=not ready and not error, error=error, n=n + 1)
-    return render(request, "partials/paper_summary.html", ctx, user=user)
+    return _settings_done(request)
 
 
 @router.post("/insights/paper/{insight_id}/summaries")
 async def write_missing_summaries(request: Request, insight_id: uuid.UUID, user: CsrfUser, session: DB):
     """Queue eager summaries for every story of this edition that has none (the manual retry)."""
     edition = await _edition_or_404(session, user, insight_id)
-    body = _body(edition)
-    ids = [u for u in (parse_uuid(s["item_id"]) for s in _stories(body) if not s.get("summary")) if u]
+    stories = paper.edition_stories(edition.body or {})
+    ids = [u for u in (parse_uuid(s["item_id"]) for s in stories if not s.get("summary")) if u]
     owned = await user_owns_items(session, user.id, ids)
     queued = 0
     stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
@@ -557,9 +373,10 @@ async def write_missing_summaries(request: Request, insight_id: uuid.UUID, user:
         except Exception as exc:  # noqa: BLE001
             log.warning("could not enqueue missing summaries: %s", exc)
             if not queued:
-                return RedirectResponse(f"/insights/{edition.id}?summaries=failed", status_code=303)
+                return RedirectResponse("/manage/today?msg=summaries_failed", status_code=303)
             break
-    return RedirectResponse(f"/insights/{edition.id}?summaries={queued}", status_code=303)
+    msg = "summaries_queued" if queued else "summaries_none"
+    return RedirectResponse(f"/manage/today?msg={msg}", status_code=303)
 
 
 @router.post("/insights/paper/{insight_id}/hide")
@@ -584,55 +401,49 @@ async def hide_story(
     body.update(hidden=hidden, sections=sections, story_count=max(0, int(body.get("story_count") or 1) - 1))
     edition.body = body
     await session.commit()
-    return await _paper_update(request, session, user, edition, "story-removed")
+    if is_htmx(request):  # reader.js takes the row off the page
+        return Response(status_code=204, headers=hx_trigger("story-removed"))
+    return RedirectResponse(f"/insights/{edition.id}", status_code=303)
 
 
 @router.post("/insights/paper/{insight_id}/read")
-async def read_story(
+async def read_stories(
     request: Request,
     insight_id: uuid.UUID,
     user: CsrfUser,
     session: DB,
-    key: Annotated[str, Form()] = "",
+    key: Annotated[list[str] | None, Form()] = None,
     section: Annotated[str, Form()] = "",
 ):
-    """Mark one story (``key``) or a whole section (``section``) read; today's paper then drops it."""
+    """Mark stories read by ``key``, a whole ``section``, or the edition when neither is given.
+
+    The page names the stories it shows: the edition may have been recompiled since, moving them between sections.
+    reader.js gets back the ids that changed and an undo token.
+    """
     edition = await _edition_or_404(session, user, insight_id)
-    body = _body(edition)
-    targets: list[dict] = []
-    hit_section: dict | None = None
+    body = edition.body or {}
     if key:
-        hit_section, story = _find_story(body, key)
-        if story is None:
-            raise HTTPException(status_code=404, detail="Story not found")
-        targets = [story]
+        targets = [s for s in paper.edition_stories(body) if s["key"] in set(key)]
     elif section:
-        hit_section = next((s for s in body.get("sections") or [] if s["key"] == section), None)
-        if hit_section is None:
-            raise HTTPException(status_code=404, detail="Section not found")
-        targets = [*hit_section["stories"], *hit_section.get("brief", [])]
+        targets = paper.edition_stories(
+            {"sections": [s for s in body.get("sections") or [] if s["key"] == section]}
+        )
+    else:
+        targets = paper.edition_stories(body)
+    if not targets and (key or section):
+        raise HTTPException(status_code=404, detail="Story not found")
     ids = [u for u in (parse_uuid(m["item_id"]) for s in targets for m in s["members"]) if u]
     owned = await user_owns_items(session, user.id, ids)
-    # The story's copies outside the paper (an older one in the cluster, the same link in another feed) too:
+    # The story's copies outside the edition (an older one in the cluster, the same link in another feed) too:
     # reading a story here reads the article everywhere.
-    read_ids = await with_copies(session, user.id, owned)
-    await set_read(session, user.id, read_ids, True)
-    in_paper = {m["item_id"] for sec in body.get("sections") or [] for s in [*sec["stories"], *sec.get("brief", [])]
-                for m in s["members"]}  # fmt: skip
-    for story in targets:
-        story["read"] = True
-        for m in story["members"]:
-            m["read"] = True
-    for sec in body.get("sections") or []:
-        sec["unread"] = sum(1 for s in [*sec["stories"], *sec.get("brief", [])] if not s["read"])
-    body["unread_count"] = max(
-        0, int(body.get("unread_count") or 0) - sum(str(i) in in_paper for i in read_ids)
-    )
-    edition.body = body
+    changed = await unread_state_ids(session, user.id, await with_copies(session, user.id, owned))
+    await set_read(session, user.id, changed, True)
     await session.commit()
-    return await _paper_update(
-        request, session, user, edition, "counts-changed", "paper-read" if key else "paper-section-read"
-    )
+    headers = hx_trigger("counts-changed")
+    if not is_htmx(request):
+        return RedirectResponse(f"/insights/{edition.id}", status_code=303, headers=headers)
+    token = await save_undo(user.id, changed)
+    return JSONResponse({"read": [str(i) for i in changed], "undo": token}, headers=headers)
 
 
 @router.post("/insights/paper/hide-section")
@@ -651,20 +462,29 @@ async def hide_section(request: Request, user: CsrfUser, session: DB, key: Annot
     if ai_on(user, "paper"):
         await paper.daily_paper(session, user, paper.today(), config=config)
     await session.commit()
-    return RedirectResponse("/insights?saved=1", status_code=303)
+    return _settings_done(request)
 
 
 @router.post("/insights/paper/mute-feed")
-async def mute_feed(request: Request, user: CsrfUser, session: DB, feed_id: Annotated[str, Form()]):
+async def mute_feed(
+    request: Request,
+    user: CsrfUser,
+    session: DB,
+    feed_id: Annotated[str, Form()],
+    limit: Annotated[int | None, Form()] = None,
+):
+    """Keep a busy source in check from Settings → Feeds: mute it in Today, or (``limit``) cap its stories a day."""
     config = paper.paper_config(user)
     fid = parse_uuid(feed_id)
-    if fid and str(fid) not in config["muted_feeds"]:
+    if fid and limit is not None:
+        config["feed_limits"][str(fid)] = max(0, min(50, limit))
+    elif fid and str(fid) not in config["muted_feeds"]:
         config["muted_feeds"].append(str(fid))
     await _save_paper_config(session, user, config)
     if ai_on(user, "paper"):
         await paper.daily_paper(session, user, paper.today(), config=config)
     await session.commit()
-    return RedirectResponse("/insights?saved=1", status_code=303)
+    return _settings_done(request, "feed_limited", "/manage/feeds")
 
 
 # ---------------------------------------------------------------------------
@@ -678,7 +498,7 @@ async def generate(request: Request, user: CsrfUser, session: DB, kind: Annotate
         if ai_on(user, "paper"):
             await paper.daily_paper(session, user, paper.today())
             await session.commit()
-        return RedirectResponse("/insights", status_code=303)
+        return RedirectResponse("/", status_code=303)
     job = queue.AI_WEEKLY_REVIEW if kind == "weekly" else queue.AI_DAILY_DIGEST
     try:
         # same day-/week-qualified id as the cron dispatcher, so a manual run never double-queues today's job

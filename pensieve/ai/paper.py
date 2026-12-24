@@ -334,49 +334,39 @@ async def _read_ids(session: AsyncSession, user_id: uuid.UUID, item_ids: list[uu
     return set((await session.scalars(stmt)).all())
 
 
-async def without_read(session: AsyncSession, user_id: uuid.UUID, body: dict[str, Any]) -> dict[str, Any]:
-    """``body`` minus every story whose items are all read now, wherever they were read (a copy; counts redone).
+async def with_read_state(session: AsyncSession, user_id: uuid.UUID, body: dict[str, Any]) -> dict[str, Any]:
+    """A copy of ``body`` with every story's read state as it is now, wherever the story was read.
 
-    Today's paper is a reading list: marking a story read, in the paper or in Reader, takes it off the page.
+    Stories keep their place when read, so the page never moves under the reader; the counts say what is left.
+    The next compile puts what is still unread first.
     """
     sections = body.get("sections") or []
     ids = []
-    for sec in sections:
-        for story in [*sec.get("stories", []), *sec.get("brief", [])]:
-            for m in story.get("members") or []:
-                try:
-                    ids.append(uuid.UUID(str(m["item_id"])))
-                except (KeyError, ValueError):
-                    continue
+    for story in edition_stories(body):
+        for m in story.get("members") or []:
+            try:
+                ids.append(uuid.UUID(str(m["item_id"])))
+            except (KeyError, ValueError):
+                continue
     read = {str(i) for i in await _read_ids(session, user_id, ids)}
 
-    def unread(story: dict[str, Any]) -> bool:
-        members = story.get("members") or []
-        return not members or any(str(m.get("item_id")) not in read for m in members)
+    def marked(story: dict[str, Any]) -> dict[str, Any]:
+        members = [dict(m, read=str(m.get("item_id")) in read) for m in story.get("members") or []]
+        return dict(story, members=members, read=bool(members) and all(m["read"] for m in members))
 
-    kept, dropped = [], 0
+    out = []
     for sec in sections:
-        # Fold again from the top: the section keeps showing as many stories as before, so reading the visible
-        # ones pulls the next ones up instead of leaving only "Show more". Kept stories (daily limits) always
-        # show and take no row from the others.
-        shown = sum(1 for s in sec.get("stories", []) if not s.get("folded") and not s.get("kept"))
-        stories, n = [], 0
-        for s in sec.get("stories", []):
-            if not unread(s):
-                continue
-            stories.append(dict(s, folded=not s.get("kept") and n >= shown))
-            n += not s.get("kept")
-        brief = [s for s in sec.get("brief", []) if unread(s)]
-        dropped += len(sec.get("stories", [])) + len(sec.get("brief", [])) - len(stories) - len(brief)
-        if not stories and not brief:
-            continue
-        kept.append(
-            {**sec, "stories": stories, "brief": brief, "count": len(stories) + len(brief),
-             "unread": sum(1 for s in [*stories, *brief] if not s.get("read"))}
-        )  # fmt: skip
-    out = dict(body, sections=kept)
-    out["story_count"] = max(0, int(body.get("story_count") or 0) - dropped)
-    return out
+        stories = [marked(s) for s in sec.get("stories", [])]
+        brief = [marked(s) for s in sec.get("brief", [])]
+        rows = [*stories, *brief]
+        unread = sum(1 for s in rows if not s["read"])
+        out.append({**sec, "stories": stories, "brief": brief, "count": len(rows), "unread": unread})
+    return dict(body, sections=out)
+
+
+def edition_stories(body: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every story of an edition body, in reading order."""
+    return [s for sec in body.get("sections") or [] for s in [*sec.get("stories", []), *sec.get("brief", [])]]
 
 
 async def _memberships(
@@ -470,6 +460,7 @@ async def compile_paper(
                 "item_id": str(rep.id),
                 "feed_id": str(rep.feed_id),
                 "title": (cluster.headline if cluster and cluster.headline else rep.title) or "(untitled)",
+                "url": rep.url,
                 "sources": len(feed_ids),
                 "copies": len(members),
                 "feeds": [
@@ -590,14 +581,22 @@ async def compile_paper(
         rows = by_section.get(key, [])
         if not rows:
             continue
+        # what is left to read first: a story read since the last compile gives its row to the next one
         rows = sorted(rows, key=lambda s: -s["score"])
         limit = (configured.get(key) or {}).get("limit") or cfg["per_section"]
-        main = _spread([s for s in rows if in_main(s)])
-        brief = [s for s in rows if not in_main(s)]
+        if key == OTHER_KEY:
+            limit *= 2  # the catch-all holds the most stories
+        main = [
+            s
+            for read in (False, True)
+            for s in _spread([s for s in rows if in_main(s) and s["read"] is read])
+        ]
+        brief = sorted((s for s in rows if not in_main(s)), key=lambda s: s["read"])
         shown = 0
         for s in main:
-            s["folded"] = not s["kept"] and shown >= limit
-            shown += not s["kept"]
+            held = s["kept"] and not s["read"]  # a limited feed's picks stay in view until they are read
+            s["folded"] = not held and shown >= limit
+            shown += not held
         kind = "other" if key == OTHER_KEY else ("folder" if cfg["group_by"] == "folder" else "tag")
         sections.append(
             {
@@ -754,6 +753,7 @@ __all__ = [
     "compile_paper",
     "config_from_form",
     "daily_paper",
+    "edition_stories",
     "get_edition",
     "paper_config",
     "paper_window",
@@ -762,5 +762,5 @@ __all__ = [
     "story_key",
     "today",
     "tune_summary",
-    "without_read",
+    "with_read_state",
 ]

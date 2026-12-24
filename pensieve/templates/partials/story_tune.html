@@ -1,0 +1,8 @@
+{% import "_macros.html" as m %}
+{# "More like this" changes what Today puts forward: the story's main tag and its sources gain or lose weight. #}
+<div class="story-tune" id="tune-{{ item.id }}" role="group" aria-label="Shape Today">
+  {% for direction, label, hint, on in [('more', 'More like this', 'Rank its topic and sources higher in Today', boost > 0), ('less', 'Less', 'Rank its topic and sources lower in Today', boost < 0)] %}
+  <form hx-post="/items/{{ item.id }}/tune" hx-target="#tune-{{ item.id }}" hx-swap="outerHTML"><input type="hidden" name="direction" value="{{ direction }}"><button class="pill{% if on %} on{% endif %}" type="submit" title="{{ hint }}">{{ m.icon('plus' if direction == 'more' else 'minus', 16) }} {{ label }}</button></form>
+  {% endfor %}
+  {% if tune_line %}<form hx-post="/items/{{ item.id }}/tune" hx-target="#tune-{{ item.id }}" hx-swap="outerHTML"><input type="hidden" name="direction" value="reset"><button class="btn-link" type="submit" title="Put its topic and sources back to neutral">Reset</button></form><span class="faint small">{{ tune_line }}</span>{% endif %}
+</div>

@@ -42,7 +42,7 @@ from pensieve.models import (
     UserRole,
 )
 from pensieve.subscriptions import followed
-from pensieve.web.queries import invalidate_nav_cache, parse_uuid
+from pensieve.web.queries import invalidate_nav_cache, is_unread, parse_uuid
 from pensieve.web.templating import (
     DB,
     READING_PREFS,
@@ -50,6 +50,7 @@ from pensieve.web.templating import (
     CsrfUser,
     CurrentUser,
     hx_trigger,
+    in_panel,
     is_htmx,
     render,
 )
@@ -82,6 +83,12 @@ FLASH = {
     "feeds_resumed": "Feeds paused by repeated errors resumed.",
     "rule_applied": "Rule applied to existing items.",
     "suggestion_dismissed": "Suggestion dismissed.",
+    "suggestions_filed": "Feeds filed as suggested.",
+    "feed_limited": "Today is updated.",
+    "today_saved": "Saved, and Today is updated.",
+    "summaries_queued": "Summaries queued; they appear as the model finishes them.",
+    "summaries_none": "Every story already has a summary.",
+    "summaries_failed": "Couldn't reach the AI queue. Try again in a minute.",
 }
 
 AI_TOGGLES = (
@@ -98,6 +105,7 @@ AI_TOGGLES = (
 SECTIONS = [
     ("discover", "Discover", "/discover"),
     ("feeds", "Feeds", "/manage/feeds"),
+    ("today", "Today", "/manage/today"),
     ("feed-review", "Feed review", "/manage/feed-review"),
     ("folders", "Folders and tags", "/manage/folders"),
     ("rules", "Rules and filters", "/manage/rules"),
@@ -112,11 +120,24 @@ ACCOUNT_SECTIONS = [
 ]
 
 
+#: The settings panel's tabs; the other pages are linked from within them.
+PANEL_TABS = [
+    ("feeds", "Feeds", "/manage/feeds"),
+    ("today", "Today", "/manage/today"),
+    ("rules", "Rules", "/manage/rules"),
+    ("ai", "AI", "/manage/ai"),
+    ("account", "Account", "/manage/account"),
+]
+
+
 def page(
     request: Request, user: User, section: str, template: str, ctx: dict[str, Any], status_code: int = 200
 ):
     msg = request.query_params.get("msg")
+    from pensieve.web.reader import View
+
     base = {
+        "view": View("settings", title="Settings"),
         "section": section,
         "sections": SECTIONS,
         "account_sections": ACCOUNT_SECTIONS,
@@ -124,7 +145,14 @@ def page(
         "error": ctx.pop("error", None),
     }
     base.update(ctx)
-    return render(request, template, base, user=user, status_code=status_code)
+    headers = None
+    if in_panel(request):
+        base.update(layout="manage/panel.html", panel_tabs=PANEL_TABS)
+        # Error pages come back with 200 here: htmx leaves the panel as it was on a 4xx, hiding the message.
+        status_code = 200
+        if msg:  # something was saved: the list behind the panel follows
+            headers = hx_trigger("counts-changed", "refresh-list")
+    return render(request, template, base, user=user, status_code=status_code, headers=headers)
 
 
 def back(path: str, msg: str | None = None) -> RedirectResponse:
@@ -238,6 +266,16 @@ async def _feeds(
                 "open_rate": open_rates.get(f.id),
             }
         )
+    unread = {
+        fid: int(n)
+        for fid, n in await session.execute(
+            select(Item.feed_id, func.count(Item.id))
+            .join(Feed, Feed.id == Item.feed_id)
+            .outerjoin(ItemState, (ItemState.item_id == Item.id) & (ItemState.user_id == user.id))
+            .where(Feed.user_id == user.id, followed(), Feed.kind != FEED_KIND_SAVED, is_unread())
+            .group_by(Item.feed_id)
+        )
+    }
     paused_count = int(
         await session.scalar(
             select(func.count(Feed.id)).where(
@@ -253,9 +291,11 @@ async def _feeds(
         request,
         user,
         "feeds",
-        "manage/feeds.html",
+        "manage/panel_feeds.html" if in_panel(request) else "manage/feeds.html",
         {
             "rows": rows,
+            "groups": _by_folder(rows, folders),
+            "noisy": _noisiest(rows, unread, user),
             "review_prompt": review_prompt,
             "unfollowed": list(
                 await session.scalars(
@@ -276,6 +316,66 @@ async def _feeds(
     )
 
 
+NOISY_SHARE = 1 / 3
+NOISY_MIN = 20
+
+
+def _noisiest(rows: list[dict[str, Any]], unread: dict[uuid.UUID, int], user: User) -> dict[str, Any] | None:
+    """The one feed that makes up a third or more of everything unread, if there is one worth acting on."""
+    from pensieve.ai.paper import paper_config
+
+    total = sum(unread.values())
+    top = max(rows, key=lambda r: unread.get(r["feed"].id, 0), default=None)
+    count = unread.get(top["feed"].id, 0) if top else 0
+    if len(rows) < 3 or count < NOISY_MIN or count < total * NOISY_SHARE:
+        return None
+    config, fid = paper_config(user), str(top["feed"].id)
+    if fid in config["muted_feeds"]:
+        return None
+    return {
+        "feed": top["feed"],
+        "percent": round(100 * count / total),
+        "limit": config["feed_limits"].get(fid),
+    }
+
+
+def _by_folder(rows: list[dict[str, Any]], folders: list[Folder]) -> list[dict[str, Any]]:
+    """Feeds under their folders, most opened first, for the settings panel."""
+    out = []
+    for folder in folders:
+        feeds = [r for r in rows if r["feed"].folder_id == folder.id]
+        feeds.sort(key=lambda r: -(r["open_rate"] or 0))
+        if feeds:
+            out.append({"folder": folder, "rows": feeds})
+    return out
+
+
+@router.post("/feeds/accept-suggestions")
+async def accept_suggestions(user: CsrfUser, session: DB):
+    """File every waiting feed where the AI suggested."""
+    folders = {f.id for f in await user_folders(session, user)}
+    waiting = await session.scalars(
+        select(Feed).where(
+            Feed.user_id == user.id, followed(), Feed.folder_id.is_(None), Feed.suggested_folder_id.is_not(None)
+        )
+    )
+    for feed in waiting:
+        if feed.suggested_folder_id in folders:
+            feed.folder_id = feed.suggested_folder_id
+            feed.suggested_folder_id = None
+            feed.suggested_folder_confidence = None
+    await session.commit()
+    invalidate_nav_cache(user.id)
+    return back("/manage/feeds", "suggestions_filed")
+
+
+@router.get("/today")
+async def today_page(request: Request, user: CurrentUser, session: DB):
+    from pensieve.web.insights import layout_ctx
+
+    return page(request, user, "today", "manage/today.html", await layout_ctx(session, user))
+
+
 @router.post("/feeds")
 async def add_feed_route(
     request: Request,
@@ -284,23 +384,30 @@ async def add_feed_route(
     url: Annotated[str, Form()] = "",
     folder_id: Annotated[str, Form()] = "",
 ):
+    from_dialog = request.headers.get("hx-target") == "save-result"  # "Add a feed or link", on any page
+
+    async def failed(message: str):
+        if from_dialog:
+            return render(request, "partials/save_result.html", {"error": message}, user=user)
+        return await _feeds(request, user, session, error=message, status_code=400)
+
     url = url.strip()
     folder = await get_folder(session, user, parse_uuid(folder_id))
     if not url:
-        return await _feeds(request, user, session, error="Enter a feed or site URL.", status_code=400)
+        return await failed("Enter a feed or site URL.")
     try:
         from pensieve.fetch.subscribe import add_feed  # type: ignore[import-not-found]
     except ImportError:
-        return await _feeds(request, user, session, error="Subscribing isn't available yet.", status_code=400)
+        return await failed("Subscribing isn't available yet.")
     try:
         await add_feed(session, user, url, folder.id if folder else None)
         await session.commit()
     except Exception as exc:  # noqa: BLE001  FeedError (and anything else) surfaces as a message
         await session.rollback()
         await session.refresh(user)
-        return await _feeds(
-            request, user, session, error=str(exc) or "Couldn't add that feed.", status_code=400
-        )
+        return await failed(str(exc) or "Couldn't add that feed.")
+    if from_dialog:
+        return Response(status_code=204, headers=hx_trigger("counts-changed", "feed-added"))
     return back("/manage/feeds", "feed_added")
 
 

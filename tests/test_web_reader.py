@@ -15,11 +15,11 @@ async def test_reader_lists_items_with_unread_counts(client, session, user):
     for i in range(3):
         await seed_item(session, feed, f"Story number {i}")
     headers = await login(client, user)
-    r = await client.get("/")
+    r = await client.get("/reader/unread")
     assert r.status_code == 200
     assert "Story number 0" in r.text and "Story number 2" in r.text
     assert 'class="count">3</span>' in r.text  # All unread and the Tech folder both show 3
-    assert "3 unread · 3 total" in r.text
+    assert "3 unread" in r.text
     r = await client.get(f"/reader/folder/{folder.id}")
     assert r.status_code == 200 and "Tech" in r.text
     r = await client.get(f"/reader/feed/{feed.id}")
@@ -113,7 +113,7 @@ async def test_mark_all_read_with_undo(client, session, user):
     rows = list(await session.scalars(select(models.ItemState).where(models.ItemState.user_id == user.id)))
     assert all(s.is_read for s in rows) and len(rows) == 2
     r = await client.get("/reader/unread/list", headers=HX)
-    assert "0 unread · 2 total" in r.text and "All caught up" in r.text
+    assert "0 unread" in r.text and "All caught up" in r.text
 
 
 async def test_tag_view_and_sorting(client, session, user):

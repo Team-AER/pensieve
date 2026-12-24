@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import and_, exists, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from pensieve.ai.common import ai_on
 from pensieve.models import (
     FEED_KIND_SAVED,
     Cluster,
@@ -37,7 +39,17 @@ from pensieve.web.queries import (
     set_cached_nav_counts,
     undo_read,
 )
-from pensieve.web.templating import DB, CsrfUser, CurrentUser, hx_trigger, is_htmx, render
+from pensieve.web.templating import (
+    DB,
+    CsrfUser,
+    CurrentUser,
+    hx_trigger,
+    is_htmx,
+    local_time,
+    render,
+    snippet,
+    summary_blocks,
+)
 from pensieve.web.undo import load_undo, save_undo
 
 router = APIRouter()
@@ -45,6 +57,8 @@ router = APIRouter()
 PAGE_SIZE = 40
 VIEW_KINDS = {"all", "unread", "starred", "folder", "feed", "tag", "saved"}
 KEYED_KINDS = {"folder", "feed", "tag", "saved"}
+#: Pages with a place in the sidebar that are not lists of items.
+PAGE_VIEWS = {"today": "Today", "search": "Search and ask", "settings": "Settings", "briefings": "Briefings"}
 #: Saved-links views, Pocket style: My list (unread), Archive (read), All.
 SAVED_KEYS = {None: "My list", "archive": "Archive", "all": "All saved"}
 #: Three-way read filter on the list, orthogonal to the view.
@@ -67,6 +81,8 @@ class View:
 
     @property
     def path(self) -> str:
+        if self.kind == "today":
+            return "/"
         return f"/reader/{self.kind}" + (f"/{self.key}" if self.key else "")
 
     @property
@@ -106,6 +122,10 @@ class Row:
     cluster_id: uuid.UUID | None = None
     source_count: int = 1
     favicons: list[str | None] = field(default_factory=list)
+    line: str = ""
+    """One line about the item: the first bullet of its summary, else the start of its text."""
+    heading: str = ""
+    """Set on the first row of each stretch of time ("Last 3 hours", "Yesterday"); empty on the others."""
 
 
 @dataclass
@@ -174,7 +194,7 @@ async def resolve_view(session: AsyncSession, user: User, kind: str, key: str | 
     if kind == "all":
         return View("all", title="All items")
     if kind == "unread":
-        return View("unread", title="All unread")
+        return View("unread", title="Unread")
     if kind == "starred":
         return View("starred", title="Starred")
     if kind == "saved":
@@ -299,6 +319,40 @@ def view_items_stmt(view: View, user_id: uuid.UUID, grouped: bool, status: str |
     return stmt
 
 
+#: A Hacker News entry's text is its links and score, which says nothing about the story.
+_LINK_CHROME_RE = re.compile(r"^\s*Article URL:", re.IGNORECASE)
+
+
+def row_line(item: Item, summary: str | None) -> str:
+    if summary and (bullets := summary_blocks(summary)["bullets"]):
+        return bullets[0]
+    return "" if _LINK_CHROME_RE.match(item.content_text or "") else snippet(item.content_text, 140)
+
+
+def time_heading(at: datetime, now: datetime | None = None) -> str:
+    """The stretch of time a list row falls in, in the reader's timezone."""
+    now = now or datetime.now(UTC)
+    if now - at < timedelta(hours=3):
+        return "Last 3 hours"
+    day, this_day = local_time(at).date(), local_time(now).date()
+    if day >= this_day:
+        return "Earlier today"
+    if day == this_day - timedelta(days=1):
+        return "Yesterday"
+    if this_day - day < timedelta(days=7):
+        return day.strftime("%A")
+    return _month(day, this_day)
+
+
+def _month(day: date, this_day: date) -> str:
+    return day.strftime("%B") if day.year == this_day.year else day.strftime("%B %Y")
+
+
+def cursor_time(after: str | None) -> datetime | None:
+    cursor = decode_cursor(after)
+    return cursor[0] if cursor else None
+
+
 async def list_rows(
     session: AsyncSession, user: User, view: View, opts: ListOptions
 ) -> tuple[list[Row], bool]:
@@ -329,6 +383,21 @@ async def list_rows(
                 source_count=int(source_count or 1) if opts.grouped else 1,
             )
         )
+    summaries = dict(
+        (
+            await session.execute(
+                select(ItemAI.item_id, ItemAI.summary).where(
+                    ItemAI.user_id == user.id, ItemAI.item_id.in_([r.item.id for r in rows])
+                )
+            )
+        ).all()
+    ) if rows else {}  # fmt: skip
+    above = cursor_time(opts.after)
+    last = time_heading(above) if above else ""
+    for r in rows:
+        r.line = row_line(r.item, summaries.get(r.item.id))
+        heading = time_heading(r.item.published_at)
+        r.heading, last = (heading if heading != last else ""), heading
     cluster_ids = [r.cluster_id for r in rows if r.cluster_id]
     if cluster_ids:
         fav = await session.execute(
@@ -518,12 +587,18 @@ async def render_reader(
         "article_html": article_html,
         "list_url": f"{view.path}/list",
         "pane": "article" if article_html else "list",
+        "chat_on": ai_on(user, "chat"),
     }
     return render(request, "reader.html", ctx, partial="partials/list.html", user=user)
 
 
 @router.get("/")
 async def home(request: Request, user: CurrentUser, session: DB):
+    """Today, or what is unread for a reader who turned Today off."""
+    if ai_on(user, "paper"):
+        from pensieve.web.insights import paper_today
+
+        return await paper_today(request, user, session)
     view = await resolve_view(session, user, "unread", None)
     return await render_reader(request, session, user, view)
 
@@ -537,9 +612,13 @@ async def nav_partial(
 ):
     kind, _, key = view.partition("/")
     try:
-        v = await resolve_view(session, user, kind or "unread", key or None)
+        v = (
+            View(kind, title=PAGE_VIEWS[kind])
+            if kind in PAGE_VIEWS
+            else await resolve_view(session, user, kind or "unread", key or None)
+        )
     except HTTPException:
-        v = View("unread", title="All unread")
+        v = View("unread", title="Unread")
     nav = await nav_data(session, user, v)
     return render(request, "partials/nav.html", {"nav": nav, "view": v}, user=user)
 
@@ -573,6 +652,8 @@ async def reader_simple(
 ):
     if kind in {"folder", "feed", "tag"}:
         raise HTTPException(status_code=404)
+    if kind == "today":
+        return RedirectResponse("/", status_code=303)
     view = await resolve_view(session, user, kind, None)
     return await render_reader(request, session, user, view)
 
@@ -635,7 +716,7 @@ async def render_list(
         ctx.update(extra)
     if not is_htmx(request):
         nav = await nav_data(session, user, view)
-        ctx.update({"nav": nav, "article_html": None, "pane": "list"})
+        ctx.update({"nav": nav, "article_html": None, "pane": "list", "chat_on": ai_on(user, "chat")})
         return render(request, "reader.html", ctx, user=user)
     return render(request, "partials/list.html", ctx, user=user)
 
@@ -700,9 +781,13 @@ async def undo_read_route(
         ]
     await undo_read(session, user.id, item_ids)
     await session.commit()
+    headers = hx_trigger("counts-changed")
+    if view == "today":  # its rows are still on the page: reader.js puts their marks back
+        if is_htmx(request):
+            return Response(status_code=204, headers=headers)
+        return RedirectResponse("/", status_code=303, headers=headers)
     kind, _, key = view.partition("/")
     v = await resolve_view(session, user, kind or "unread", key or None)
-    headers = hx_trigger("counts-changed")
     if not is_htmx(request):
         return RedirectResponse(v.path, status_code=303, headers=headers)
     response = await render_list(request, session, user, v)

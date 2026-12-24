@@ -18,6 +18,8 @@
   const isMobile = () => mqMobile.matches;
   const isMid = () => !mqMobile.matches && !mqWide.matches;
 
+  const onToday = () => { const a = app(); return !!a && a.dataset.view === 'today'; };
+
   // ---- Panes (mobile: one at a time; mid: nav is a drawer) ----
   const paneY = { app: null, at: {} };
   // Phones: the incoming pane slides in from the side it sits on (folders | list | article); web.css keys the
@@ -69,13 +71,14 @@
       // Forward again onto an entry this page pushed.
       e.stopImmediatePropagation();
       paneEntry = { url: location.href };
-      setPane(st.pensievePane === 'article' && !currentArticle() ? 'list' : st.pensievePane, { fromHistory: true });
+      if (!isMobile()) { if (currentArticle()) openStory({ fromHistory: true }); return; }
+      setPane(st.pensievePane !== 'nav' && !currentArticle() ? 'list' : st.pensievePane, { fromHistory: true });
       return;
     }
     if (paneEntry) {
       const same = location.href === paneEntry.url;
       paneEntry = null;
-      if (same) { e.stopImmediatePropagation(); leaveDrag(); setPane('list', { fromHistory: true }); }
+      if (same) { e.stopImmediatePropagation(); leaveDrag(); if (storyOpen()) closeStory({ fromHistory: true }); else setPane('list', { fromHistory: true }); }
     }
   });
   // A boosted link followed from the article or the folders (the feed name in an article, a folder in the drawer):
@@ -88,6 +91,42 @@
   });
   // A reload keeps the old entry's state; this page did not push it.
   if (history.state && history.state.pensievePane) { try { history.replaceState(null, '', location.href); } catch (_) {} }
+  // ---- Today on wider screens: the page until a story opens, then the same stories as a list beside it ----
+  // .app[data-story] is the whole switch (today.css). Like a pane on phones, an open story has a history entry of its
+  // own, so Back returns to the page, at the place it was left.
+  let todayY = 0;
+  const storyOpen = () => onToday() && !isMobile() && app().hasAttribute('data-story');
+  function openStory(opts) {
+    if (!onToday() || isMobile() || storyOpen()) return;
+    const list = $('#list');
+    todayY = list ? list.scrollTop : 0;
+    if (!(opts && opts.fromHistory)) {
+      try { history.pushState({ pensievePane: 'article', doc: DOC }, '', location.href); paneEntry = { url: location.href }; } catch (_) {}
+    }
+    app().dataset.story = '1';
+    const cur = selected(); if (cur) cur.scrollIntoView({ block: 'center' });
+  }
+  function closeStory(opts) {
+    if (!storyOpen()) return;
+    delete app().dataset.story;
+    const list = $('#list'); if (list) list.scrollTop = todayY;
+    const cur = selected();
+    if (cur) { cur.scrollIntoView({ block: 'nearest' }); cur.focus({ preventScroll: true }); }
+    if (opts && opts.fromHistory) return;
+    if (paneEntry) { paneEntry = null; popping = true; history.back(); }
+    else if (location.pathname.startsWith('/items/')) { try { history.replaceState({ htmx: true }, '', '/'); } catch (_) {} }
+  }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-close-story]')) return;
+    if (isMobile()) setPane('list'); else closeStory();
+  });
+  // Rotating or resizing across the phone layout keeps the open story open.
+  mqMobile.addEventListener('change', (e) => {
+    const a = app(); if (!a || !onToday()) return;
+    if (e.matches) a.dataset.pane = a.hasAttribute('data-story') ? 'article' : 'list';
+    else if (a.dataset.pane === 'article' && currentArticle()) a.dataset.story = '1';
+    else delete a.dataset.story;
+  });
   function closeDrawer() { const a = app(); if (a && a.dataset.pane === 'nav') setPane('list'); }
   mqWide.addEventListener('change', (e) => { if (e.matches) closeDrawer(); });
 
@@ -95,8 +134,8 @@
   // The width lives in a CSS variable on <html>, clamped again in web.css so a width saved on a wide screen can
   // never squeeze the article on a narrow one. base.html restores it before paint; this keeps ARIA in step.
   const PANE_W = {
-    nav: { v: '--nav-w', def: 260, min: 180, max: 460 },
-    list: { v: '--list-w', def: 440, min: 340, max: 820 },
+    nav: { v: '--nav-w', def: 224, min: 180, max: 460 },
+    list: { v: '--list-w', def: 392, min: 300, max: 820 },
   };
   const paneKey = () => 'pensieve.panes:' + (document.documentElement.dataset.uid || '');
   function paneWidths() {
@@ -170,12 +209,7 @@
     const sw = e.target.closest('[data-pane-switch]');
     if (sw) {
       const target = sw.dataset.paneSwitch;
-      if (sw.tagName === 'A' && !isMobile()) return; // let the link navigate on desktop
-      if (sw.tagName === 'A' && isMobile() && app() && app().dataset.view && app().dataset.view !== 'search' && target === 'list' && location.pathname !== '/manage/feeds' && location.pathname !== '/insights') {
-        e.preventDefault();
-      } else if (sw.tagName !== 'A') {
-        e.preventDefault();
-      }
+      e.preventDefault();
       if (target === 'nav' && !isMobile() && app() && app().dataset.pane === 'nav') { setPane('list'); return; }
       setPane(target);
       return;
@@ -191,7 +225,7 @@
     // Close any open <details class="menu"> when clicking outside it.
     $$('details.menu[open]').forEach((d) => { if (!d.contains(e.target) || e.target === d) d.removeAttribute('open'); });
   });
-  const THEME_COLORS = { light: '#F3F1EA', sepia: '#EFE6D2', dark: '#171614', black: '#000000' };
+  const THEME_COLORS = { light: '#FFFFFF', sepia: '#FBF6E9', dark: '#16181B', black: '#000000' };
   function setThemeColor(theme) {
     const metas = $$('meta[name="theme-color"]');
     if (!metas.length) return;
@@ -308,7 +342,7 @@
   // Skeleton rows while a list pane reloads (only for full list swaps, not paging).
   document.body.addEventListener('htmx:beforeRequest', (e) => {
     const t = e.detail && e.detail.target;
-    if (t && t.id === 'list' && e.detail.elt && e.detail.elt.id !== 'list-body') {
+    if (t && t.id === 'list' && !onToday() && e.detail.elt && e.detail.elt.id !== 'list-body') {
       const body = $('#list-body'); if (!body || body.children.length === 0) return;
       const sk = document.createElement('div'); sk.className = 'skeleton'; sk.setAttribute('aria-hidden', 'true');
       sk.innerHTML = '<div class="skeleton-row"><div class="lines"><span class="bar w1"></span><span class="bar w2"></span><span class="bar w3"></span></div></div>'.repeat(6);
@@ -451,26 +485,40 @@
   }
 
   // ---- Selection (roving tabindex; only the selected row is tabbable) ----
-  function rows() { return $$('#list-body .item'); }
+  // Stories waiting behind "N more" are not in the running order until their section is unfolded.
+  function rows() { return $$('#list-body .item').filter((r) => !r.classList.contains('folded') || r.closest('.unfolded')); }
   function selected() { return $('#list-body .item.selected'); }
+  // The row standing for an item: its own, or that of the story it belongs to (another source's copy).
+  function rowFor(id, cluster) {
+    if (!id) return null;
+    return document.getElementById('item-' + id) || $('#list-body .item[data-ids~="' + id + '"]')
+      || (cluster ? $('#list-body .item[data-cluster="' + cluster + '"]') : null);
+  }
+  // Rows are options of a listbox, except in Today, where they are links and stay in the tab order.
+  function markRow(r, on, tab) {
+    r.classList.toggle('selected', on);
+    if (r.tagName === 'A') { if (on) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current'); return; }
+    r.setAttribute('aria-selected', on ? 'true' : 'false'); r.tabIndex = tab === undefined ? (on ? 0 : -1) : tab;
+  }
   function syncTabindex() {
     const all = rows(); if (!all.length) return;
-    const cur = selected() || all[0];
-    all.forEach((r) => { const on = r === cur; r.tabIndex = on ? 0 : -1; r.setAttribute('aria-selected', r.classList.contains('selected') ? 'true' : 'false'); });
+    const cur = selected();
+    all.forEach((r) => markRow(r, r === cur, r === (cur || all[0]) ? 0 : -1));
   }
   function updatePos() {
     const el = $('#article-pos'); if (!el) return;
-    const all = rows(); const cur = selected(); const art = currentArticle();
-    if (!art || !cur || !all.length || art.dataset.id !== cur.dataset.id) { el.textContent = ''; return; }
-    el.textContent = (all.indexOf(cur) + 1) + ' of ' + all.length + ($('#list-body .sentinel') ? '+' : '');
+    const all = rows();
+    if (!selectionMatchesArticle() || !all.length) { el.textContent = ''; return; }
+    el.textContent = (all.indexOf(selected()) + 1) + ' of ' + all.length + ($('#list-body .sentinel') ? '+' : '');
   }
   function select(row, opts) {
     opts = opts || {};
-    rows().forEach((r) => { r.classList.remove('selected'); r.setAttribute('aria-selected', 'false'); r.tabIndex = -1; });
+    $$('#list-body .item.selected').forEach((r) => markRow(r, false));
     if (!row) { syncTabindex(); updatePos(); return; }
-    row.classList.add('selected'); row.setAttribute('aria-selected', 'true'); row.tabIndex = 0;
+    if (row.classList.contains('folded')) { const sec = row.closest('.sec'); if (sec) sec.classList.add('unfolded'); }
+    rows().forEach((r) => markRow(r, r === row));
     updatePos();
-    row.scrollIntoView({ block: 'nearest' });
+    if (!opts.still) row.scrollIntoView({ block: 'nearest' });
     if (opts.focus && document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('item')) row.focus({ preventScroll: true });
     if (opts.open) open(row);
   }
@@ -478,7 +526,7 @@
     if (!row) return;
     if (isMobile() && app() && app().dataset.pane === 'list') expectArticle('right');
     if (window.htmx) window.htmx.trigger(row, 'open');
-    if (isMobile()) setPane('article');
+    if (isMobile()) setPane('article'); else openStory();
   }
   function move(delta, openIt) {
     const all = rows();
@@ -538,7 +586,7 @@
   });
   function currentArticle() { return $('#article article.article'); }
   function articleButton(action) { return $('#article-toolbar [data-action="' + action + '"]') || (currentArticle() ? currentArticle().querySelector('[data-action="' + action + '"]') : null); }
-  function selectionMatchesArticle() { const a = currentArticle(); const s = selected(); return a && s && a.dataset.id === s.dataset.id; }
+  function selectionMatchesArticle() { const a = currentArticle(); const s = selected(); return !!(a && s && rowFor(a.dataset.id, a.dataset.cluster) === s); }
   function csrfToken() { const m = $('meta[name="csrf-token"]'); return m ? m.content : ''; }
   function postState(path) {
     return fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': csrfToken(), 'HX-Request': 'true' } });
@@ -552,7 +600,7 @@
     const on = row.classList.contains(cls);
     const verb = action === 'star' ? (on ? 'unstar' : 'star') : (on ? 'unread' : 'read');
     const done = action === 'star' ? (on ? 'Unstarred' : 'Starred') : (on ? 'Marked unread' : 'Marked read');
-    row.classList.toggle(cls, !on);
+    row.classList.toggle(cls, !on); syncToday();
     postState('/items/' + id + '/' + verb).then((r) => {
       if (!r.ok) throw new Error(String(r.status));
       if (window.htmx) window.htmx.trigger(document.body, 'counts-changed');
@@ -563,7 +611,7 @@
         const bar = document.getElementById('toolbar-' + id); // empty when the offline queue took the request
         if (bar && html.trim()) { bar.innerHTML = html; if (window.htmx) window.htmx.process(bar); }
       });
-    }).catch(() => { row.classList.toggle(cls, on); toast("That didn't save", { kind: 'error' }); });
+    }).catch(() => { row.classList.toggle(cls, on); syncToday(); toast("That didn't save", { kind: 'error' }); });
     toast(done, opts && opts.undo ? { action: { label: 'Undo', run: () => toggleRowState(action, row) } } : undefined);
     announce(done);
     return true;
@@ -575,15 +623,76 @@
     toggleRowState(action);
   }
   function markAllRead() {
-    const form = $('#list form[action$="/mark-read"]');
-    if (!form) return;
-    const title = ($('#list .list-title') || {}).textContent || 'this view';
-    confirmDialog({ title: 'Mark all as read?', body: 'Everything in ' + title.trim() + ' will be marked read. You can undo it right after.', label: 'Mark all read' }).then((ok) => {
-      if (!ok) return;
-      const everything = form.querySelector('button[name="older_than"][value=""]');
-      if (everything) form.requestSubmit(everything); else form.requestSubmit();
-    });
+    const today = $('#today form[data-mark-read="all"]');
+    if (today) { if (!today.querySelector('button').disabled) today.requestSubmit(); return; }
+    const form = $('#list form[action$="/mark-read"]'); if (!form) return;
+    const everything = form.querySelector('button[name="older_than"][value=""]'); // the form asks first (hx-confirm)
+    if (everything) form.requestSubmit(everything); else form.requestSubmit();
   }
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-mark-all]') && !e.target.closest('#today')) markAllRead(); });
+
+  // ---- Today: the bar over the page and the count beside the date follow the rows ----
+  function syncToday() {
+    const t = $('#today'); if (!t) return;
+    let total = 0, left = 0;
+    $$('.sec', t).forEach((sec) => {
+      const all = $$('.item', sec), n = all.filter((r) => !r.classList.contains('read')).length;
+      total += all.length; left += n;
+      const b = $('.sech button', sec); if (b) b.disabled = !n;
+      const seg = $('.seg-link[data-for="' + sec.id + '"]', t); if (!seg) return;
+      seg.querySelector('b').style.width = (all.length ? Math.round(100 * (all.length - n) / all.length) : 100) + '%';
+      seg.querySelector('em').textContent = n;
+      seg.title = ($('h2', sec) || {}).textContent + ': ' + n + ' of ' + all.length + ' left';
+    });
+    const c = $('#today-left'); if (c) c.textContent = left ? left + ' of ' + total + ' stories left' : 'All ' + total + ' stories read';
+    const every = $('form[data-mark-read="all"] button', t); if (every) every.disabled = !left;
+  }
+  const inToday = (path, params) => fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': csrfToken(), 'HX-Request': 'true' }, body: new URLSearchParams(params) })
+    .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r; });
+  const countsMoved = () => { if (window.htmx) window.htmx.trigger(document.body, 'counts-changed'); };
+  // Marking a section or the day read: the rows change at once, the request follows, Undo puts them back.
+  document.addEventListener('submit', (e) => {
+    const form = e.target.closest && e.target.closest('form[data-mark-read]'); if (!form) return;
+    e.preventDefault();
+    const scope = form.dataset.markRead === 'section' ? form.closest('.sec') : $('#today');
+    const marked = $$('.item:not(.read)', scope); if (!marked.length) return;
+    const flip = (read) => { marked.forEach((r) => r.classList.toggle('read', read)); syncToday(); };
+    flip(true);
+    const n = marked.length + (marked.length === 1 ? ' story' : ' stories');
+    inToday(form.action, marked.map((r) => ['key', r.dataset.key])).then((r) => r.json()).then((d) => {
+      countsMoved();
+      toast('Marked ' + n + ' read', d.undo ? { action: { label: 'Undo', run: () => {
+        flip(false);
+        inToday('/items/undo-read', { token: d.undo, view: 'today' }).then(countsMoved).catch(() => { flip(true); toast("Couldn't undo that", { kind: 'error' }); });
+      } } } : undefined);
+      announce('Marked ' + n + ' read');
+    }).catch(() => { flip(false); toast("That didn't save", { kind: 'error' }); });
+  });
+  // Taking a story off Today leaves it unread everywhere else.
+  function hideStory(row) {
+    const t = $('#today'); if (!row || !t || !row.dataset.key) return;
+    inToday('/insights/paper/' + t.dataset.edition + '/hide', { key: row.dataset.key }).then(() => {
+      const all = rows(), at = all.indexOf(row), next = all[at + 1] || all[at - 1], was = row === selected() && storyOpen();
+      row.remove(); syncToday(); updatePos();
+      if (was) { if (next) select(next, { open: true }); else closeStory(); } else if (isMobile() && app().dataset.pane === 'article') setPane('list');
+      toast('Removed from Today. It is still in Unread.');
+    }).catch(() => toast("That didn't save", { kind: 'error' }));
+  }
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-action="today-hide"]')) hideStory(selected()); });
+  // The bar's segments scroll to their section without leaving entries in the history.
+  document.addEventListener('click', (e) => {
+    const seg = e.target.closest('.seg-link'); if (!seg || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    const sec = document.getElementById(seg.dataset.for); if (!sec) return;
+    e.preventDefault();
+    sec.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    sec.tabIndex = -1; sec.focus({ preventScroll: true });
+  });
+  // Today's rows are links: a click with a modifier opens a tab, as on any link, before htmx sees it.
+  document.addEventListener('click', (e) => {
+    if ((e.metaKey || e.ctrlKey || e.shiftKey) && e.target.closest && e.target.closest('a.item')) e.stopPropagation();
+  }, true);
+  window.pensieveReader = { select, hideStory, onToday, sync: syncToday, toggle: (action, row) => toggleRowState(action, row) };
+
   // Reading size keys (+ / -): step data-font on <html> through setPref, which also persists it.
   const FONT_SIZES = ['s', 'm', 'l', 'xl'];
   function stepFont(delta) {
@@ -605,10 +714,12 @@
   // Keep row markers in sync with server-side state changes (HX-Trigger: item-state).
   document.body.addEventListener('item-state', (e) => {
     const d = e.detail || {};
-    const row = d.id ? document.getElementById('item-' + d.id) : null;
+    const shown = currentArticle();
+    const row = rowFor(d.id, shown && shown.dataset.id === d.id ? shown.dataset.cluster : '');
     if (row) {
       if (typeof d.read === 'boolean') row.classList.toggle('read', d.read);
       if (typeof d.starred === 'boolean') row.classList.toggle('starred', d.starred);
+      syncToday();
     }
     const art = currentArticle();
     if (art && art.dataset.id === d.id) {
@@ -624,8 +735,8 @@
     const elt = e.detail && e.detail.elt; const xhr = e.detail && e.detail.xhr; if (!elt || !xhr) return;
     const path = (e.detail.pathInfo && e.detail.pathInfo.requestPath) || '';
     if (xhr.status >= 400) { toast(xhr.status === 403 ? 'Your session expired. Reload to sign in again.' : 'That didn\'t work (' + xhr.status + ')', { kind: 'error' }); return; }
-    if (/\/summarize$/.test(path)) toast('Summary requested', { kind: 'ai' });
-    else if (/\/rewrite$/.test(path)) toast('Rewrite requested; your note is kept as a correction', { kind: 'ai' });
+    if (/\/summarize$/.test(path)) toast('Summary requested');
+    else if (/\/rewrite$/.test(path)) toast('Rewrite requested; your note is kept as a correction');
     else if (/\/tag$/.test(path)) { const op = elt.querySelector && elt.querySelector('[name="op"]'); toast(op && op.value === 'remove' ? 'Tag removed' : 'Tag added'); }
     else if (/\/note$/.test(path)) { const del = elt.querySelector && elt.querySelector('[name="delete"]'); toast(del ? 'Note deleted' : 'Note saved'); }
     else if (/\/reader-mode$/.test(path)) {
@@ -647,10 +758,11 @@
     if (t.id === 'article') {
       relocateToolbar();
       const art = currentArticle();
-      if (art) { const row = document.getElementById('item-' + art.dataset.id); if (row && !row.classList.contains('selected')) select(row); }
+      if (art) { const row = rowFor(art.dataset.id, art.dataset.cluster); if (row && !row.classList.contains('selected')) select(row); }
       updatePos();
-      if (isMobile()) setPane('article');
+      if (isMobile()) setPane('article'); else if (art) openStory();
     }
+    if (t.id === 'list') { const art = currentArticle(); const row = art && rowFor(art.dataset.id, art.dataset.cluster); if (row) select(row, { still: true }); }
     if (t.id === 'list' || t.id === 'list-body' || t.closest('#list-body')) { syncTabindex(); updatePos(); }
   });
   document.body.addEventListener('htmx:afterSettle', () => { relocateToolbar(); syncPrefControls(); });
@@ -660,52 +772,21 @@
   });
   document.body.addEventListener('htmx:sendError', () => toast("You're offline. You can keep reading; changes will sync when you're back.", { kind: 'error' }));
 
-  // ---- Mobile article footer: previous / mark read + next / note ----
+  // ---- Previous and next, in the story's head and foot ----
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-article-nav]'); if (!b) return;
     e.preventDefault();
-    const what = b.dataset.articleNav;
-    if (what === 'prev') move(-1, true);
-    else if (what === 'note' || what === 'star' || what === 'share') { const n = articleButton(what); if (n) n.click(); }
-    else if (what === 'read-next') {
-      const art = currentArticle();
-      if (art && art.dataset.read !== '1') { const r = articleButton('read'); if (r) r.click(); }
-      const all = rows(); const cur = selected();
-      if (cur && all.indexOf(cur) === all.length - 1) { toast('That was the last item'); setPane('list'); return; }
-      move(1, true);
-    }
+    if (b.dataset.articleNav === 'prev') { move(-1, true); return; }
+    const all = rows();
+    if (all.length && all.indexOf(selected()) === all.length - 1 && !$('#list-body .sentinel')) { toast('That was the last story'); if (isMobile()) setPane('list'); return; }
+    move(1, true);
   });
-
-  // The footer's star follows the open article (starred from the footer, the s key, a row swipe or another device),
-  // and share shows only for items with a link. A star made here pops; one already there on opening does not.
-  let footSeen = { id: null, on: false }, footPane = null;
-  const footObserver = window.MutationObserver ? new MutationObserver(() => syncFoot()) : null;
-  function syncFoot() {
-    const star = $('.article-foot [data-article-nav="star"]'); if (!star) return;
-    const pane = $('#article');
-    if (footObserver && pane && pane !== footPane) { // a boosted page brings a new pane
-      footObserver.disconnect(); footPane = pane;
-      footObserver.observe(pane, { subtree: true, attributes: true, attributeFilter: ['data-starred'] });
-    }
-    const art = currentArticle();
-    const id = art ? art.dataset.id : null, on = !!art && art.dataset.starred === '1';
-    star.hidden = !articleButton('star');
-    star.setAttribute('aria-pressed', on ? 'true' : 'false');
-    star.setAttribute('aria-label', on ? 'Starred, tap to unstar' : 'Star');
-    if (on && id === footSeen.id && !footSeen.on) { star.classList.remove('pop'); void star.offsetWidth; star.classList.add('pop'); }
-    footSeen = { id, on };
-    const sh = $('.article-foot [data-article-nav="share"]'); if (sh) sh.hidden = !articleButton('share');
-  }
-  document.addEventListener('animationend', (e) => { if (e.target.closest && e.target.closest('.foot-star')) e.target.closest('.foot-star').classList.remove('pop'); });
-  document.body.addEventListener('htmx:afterSettle', syncFoot);
-  document.body.addEventListener('item-state', () => setTimeout(syncFoot));
-  syncFoot();
 
   // ---- Phones: every screen's top and bottom bars slide away while reading down, and return on the way back up ----
   // On phones the document scrolls (web.css), so the browser's own toolbar shrinks along with ours. The bars also
   // come back at the top and the bottom of the page, on a new article or pane, and whenever they take focus.
   const bars = { y: 0, travel: 0, timer: null, observer: null, watched: [] };
-  const TOP_BARS = '.topbar, .pane-head', BOTTOM_BARS = '.tabbar, .article-foot';
+  const TOP_BARS = '.topbar, .pane-head', BOTTOM_BARS = '.article-foot';
   function showBars(show) {
     const a = app(); if (!a) return;
     if (show) {
@@ -719,7 +800,7 @@
       bars.timer = setTimeout(() => { if (a.dataset.bars === 'away') a.dataset.bars = 'gone'; }, 340);
     }
   }
-  // The padding under the floating bars matches the bars on screen (list head, article head, tab bar, footer).
+  // The padding under the floating bars matches the bars on screen (list head, story head, footer).
   function measureBars() {
     const a = app(); if (!a || !isMobile() || a.dataset.bars) return; // keep the last size while they are away
     const tallest = (sel) => Math.max(0, ...$$(sel, a).map((e) => (e.getClientRects().length ? e.offsetHeight : 0)));
@@ -753,11 +834,11 @@
     if (bars.travel > 24) {
       // Never pull the bars out from under an open menu or a focused control.
       const f = document.activeElement;
-      if ($('details.menu[open]') || $('dialog[open]') || (f && f.closest && f.closest('.topbar, .pane-head, .tabbar, .article-foot'))) return;
+      if ($('details.menu[open]') || $('dialog[open]') || (f && f.closest && f.closest('.topbar, .pane-head, .article-foot'))) return;
       showBars(false);
     } else if (bars.travel < -24) showBars(true);
   }, { passive: true });
-  document.addEventListener('focusin', (e) => { if (e.target.closest && e.target.closest('.topbar, .pane-head, .tabbar, .article-foot')) showBars(true); });
+  document.addEventListener('focusin', (e) => { if (e.target.closest && e.target.closest('.topbar, .pane-head, .article-foot')) showBars(true); });
   // A new article starts at its own top, however far down the last one you were.
   // On phones the page scrolls, and opening from the list scrolls on the pane switch instead (setPane).
   // Wider screens scroll inside #article, which the rows' `show:#article:top` cannot reset: scrollIntoView
@@ -772,7 +853,7 @@
     }
   });
 
-  // ---- Keyboard hints (the keybar, the search box's "/"): only while Ctrl or ⌘ is held on its own ----
+  // ---- Keyboard hints (the keybar): only while Ctrl or ⌘ is held on its own ----
   // A short delay keeps them from flashing during ⌘C or Ctrl+F; any other key, releasing, or leaving the tab hides them.
   let keysTimer = null;
   function showKeys(on) {
@@ -803,7 +884,7 @@
     if (openIt && !d.open) d.showModal(); else if (!openIt && d.open) d.close();
   }
   document.addEventListener('click', (e) => { if (e.target.closest('[data-close-shortcuts]')) toggleShortcuts(false); });
-  // ---- Generic dialogs (the paper's Customize panel), section reorder, expand-all and unfold ----
+  // ---- Dialogs, reordering Today's sections, and "N more" ----
   document.addEventListener('click', (e) => {
     const open = e.target.closest('[data-open-dialog]');
     if (open) { const d = $(open.dataset.openDialog); if (d && typeof d.showModal === 'function' && !d.open) d.showModal(); return; }
@@ -817,17 +898,8 @@
       move.focus();
       return;
     }
-    const expand = e.target.closest('[data-expand]');
-    if (expand) {
-      const sec = $(expand.dataset.expand); if (!sec) return;
-      const rows = $$('details.pstory', sec);
-      const anyClosed = rows.some((d) => !d.open);
-      rows.forEach((d) => { d.open = anyClosed; });
-      const label = expand.querySelector('.btn-label'); if (label) label.textContent = anyClosed ? 'Collapse all' : 'Expand all';
-      return;
-    }
     const unfold = e.target.closest('[data-unfold]');
-    if (unfold) { const sec = $(unfold.dataset.unfold); if (sec) sec.classList.add('unfolded'); }
+    if (unfold) { const sec = $(unfold.dataset.unfold); if (sec) { sec.classList.add('unfolded'); updatePos(); const first = $('.item.folded', sec); if (first) first.focus({ preventScroll: true }); } }
   });
   // ---- Save a link ----
   function openSaveDialog() {
@@ -853,74 +925,56 @@
     if (d) { const form = $('form', d); if (form) form.reset(); const r = $('#save-result', d); if (r) r.innerHTML = ''; if (d.open) d.close(); }
     if (location.pathname.startsWith('/reader/saved') && window.htmx) window.htmx.trigger(document.body, 'refresh-list');
   });
-  // The paper comes back whole after a story is read or removed (fresh counts): keep open (and unfolded) what was.
-  let paperOpen = null;
-  document.body.addEventListener('htmx:beforeSwap', (e) => {
-    const t = e.detail && e.detail.target;
-    if (t && t.id === 'insight') paperOpen = [
-      ...$$('details.pstory[open], details.pbrief[open]', t).map((d) => d.id || 'brief:' + (d.closest('.psection') || {}).id),
-      ...$$('.psection.unfolded', t).map((s) => 'unfold:' + s.id),
-    ];
+  document.body.addEventListener('feed-added', () => {
+    const d = $('#save-dialog');
+    toast('Following it. Its stories arrive in a minute.');
+    if (d) { const form = $('form', d); if (form) form.reset(); const r = $('#save-result', d); if (r) r.innerHTML = ''; if (d.open) d.close(); }
+    if (settingsOpen()) loadSettings('/manage/feeds');
   });
-  document.body.addEventListener('htmx:afterSwap', (e) => {
-    const t = e.detail && e.detail.target;
-    if (!t || t.id !== 'insight' || !paperOpen) return;
-    paperOpen.forEach((k) => {
-      if (k.startsWith('unfold:')) { const sec = document.getElementById(k.slice(7)); if (sec) sec.classList.add('unfolded'); return; }
-      const d = k.startsWith('brief:') ? $('#' + CSS.escape(k.slice(6)) + ' details.pbrief') : document.getElementById(k);
-      if (d) d.open = true;
-    });
-    paperOpen = null;
-  });
-  // Swapping the whole paper in replaces every node, which defeats the browser's scroll anchoring: whatever sat below
-  // a story read or removed jumped up by that story's height (a whole expanded story). Keep the reader's place by
-  // hand: the first story or section still shown from the one acted on onwards lands where that one stood on screen.
-  // Registered after the reopen above, so the reopened stories count in the layout.
-  let paperPlace = null;
-  document.body.addEventListener('htmx:beforeSwap', (e) => {
-    const t = e.detail && e.detail.target, cfg = e.detail && e.detail.requestConfig;
-    const elt = cfg && cfg.elt;
-    paperPlace = null;
-    if (!t || t.id !== 'insight' || !elt || !elt.closest) return;
-    const start = elt.closest('.pstory[id]') || elt.closest('.psection[id]');
-    if (!start) return;
-    const after = $$('.pstory[id], .psection[id]', t).filter((n) => n === start || (start.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING));
-    paperPlace = { ids: after.map((n) => n.id), top: start.getBoundingClientRect().top };
-  });
-  function keepPaperPlace() {
-    if (!paperPlace) return;
-    const n = paperPlace.ids.map((id) => document.getElementById(id)).find((el) => el && el.getClientRects().length);
-    if (!n) return;
-    const dy = n.getBoundingClientRect().top - paperPlace.top;
-    if (Math.abs(dy) < 1) return;
-    const box = scrollRoot(n);
-    if (box) box.scrollTop += dy; else window.scrollBy(0, dy);
+
+  // ---- Settings beside the page: links marked data-settings load Manage pages into the panel ----
+  // Phones, and the Manage pages themselves, follow the link to the full page.
+  const settings = () => $('#settings');
+  const settingsOpen = () => { const p = settings(); return !!p && !p.hidden; };
+  let settingsOpener = null;
+  function loadSettings(href) { return window.htmx.ajax('GET', href, { source: '#settings-body', target: '#settings-body', swap: 'innerHTML' }); }
+  function openSettings(href, from) {
+    const p = settings(); settingsOpener = from;
+    closeDrawer();
+    $$('details.menu[open]').forEach((d) => d.removeAttribute('open'));
+    p.hidden = false;
+    loadSettings(href);
+    $('#settings-title').focus({ preventScroll: true });
   }
-  document.body.addEventListener('htmx:afterSwap', (e) => { if (e.detail && e.detail.target && e.detail.target.id === 'insight') keepPaperPlace(); });
-  document.body.addEventListener('htmx:afterSettle', (e) => {
-    if (!e.detail || !e.detail.target || e.detail.target.id !== 'insight') return;
-    keepPaperPlace(); paperPlace = null;
-  });
-  // A chip jump must land the section heading below the pinned chips, however many rows they wrap to.
-  let navObserver = null;
-  function watchPaperNav() {
-    const nav = $('.paper-nav'), box = $('#insight');
-    if (!nav || !box || !window.ResizeObserver) return;
-    if (!navObserver) navObserver = new ResizeObserver(() => box.style.setProperty('--paper-nav-h', nav.offsetHeight + 'px'));
-    navObserver.disconnect();
-    navObserver.observe(nav);
+  function closeSettings() {
+    const p = settings(); if (!settingsOpen()) return;
+    p.hidden = true; $('#settings-body').innerHTML = '';
+    const back = settingsOpener && settingsOpener.isConnected ? settingsOpener : $('#nav a[data-settings]');
+    settingsOpener = null; if (back) back.focus({ preventScroll: true });
   }
-  document.addEventListener('htmx:afterSettle', watchPaperNav);
-  watchPaperNav();
-  document.body.addEventListener('story-removed', () => toast('Removed from today\'s paper; still unread in Reader'));
-  document.body.addEventListener('paper-read', () => toast('Marked read'));
-  document.body.addEventListener('paper-section-read', () => toast('Section marked read'));
-  // Back onto a reader page restores htmx's snapshot of it, taken before whatever was read since (in the paper, in
-  // another tab): bring the rows' read and star marks and the counts up to date in place. Refetching the list
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (e.target.closest('[data-settings-close]')) { closeSettings(); return; }
+    const link = e.target.closest('a[href]'); if (!link || !settings() || !window.htmx) return;
+    const inside = !!link.closest('#settings-body');
+    if (link.matches('[data-settings]') && !isMobile() && !$('.manage')) {
+      e.preventDefault(); e.stopPropagation(); openSettings(link.getAttribute('href'), link); return;
+    }
+    if (!inside || link.target || link.origin !== location.origin) return;
+    // In the panel, its own tabs load in place; any other page needs the whole window.
+    if ($$('#settings-body .settings-tab').some((t) => t.pathname === link.pathname)) return;
+    e.preventDefault(); e.stopPropagation(); location.href = link.href;
+  }, true);
+  // The sidebar is replaced whenever a count moves: keep the tags as the reader left them.
+  let tagsOpen = null;
+  document.body.addEventListener('htmx:beforeSwap', (e) => { const t = e.detail && e.detail.target; if (t && t.id === 'nav') { const d = $('.nav-tags', t); tagsOpen = d ? d.open : null; } });
+  document.body.addEventListener('htmx:afterSwap', (e) => { const t = e.detail && e.detail.target; if (t && t.id === 'nav' && tagsOpen !== null) { const d = $('.nav-tags', t); if (d) d.open = tagsOpen; tagsOpen = null; } });
+  // Back onto a reader page restores htmx's snapshot of it, taken before whatever was read since (in
+  // another tab, on another page): bring the rows' read and star marks and the counts up to date in place. Refetching the list
   // instead would drop the pages loaded below and the reader's place in them.
-  // htmx snapshots the page's markup and the window's scroll, not an element's own: keep the list pane's and the
-  // page body's (the paper scrolls inside main on wide screens) in the markup.
-  const OWN_SCROLL = ['#list-body', '#main'];
+  // htmx snapshots the page's markup and the window's scroll, not an element's own: keep the list's (Today
+  // scrolls the pane itself) and the page body's in the markup.
+  const OWN_SCROLL = ['#list', '#list-body', '#main'];
   document.body.addEventListener('htmx:beforeHistorySave', () => {
     OWN_SCROLL.forEach((sel) => { const el = $(sel); if (el && el.scrollTop) el.dataset.scrollTop = String(Math.round(el.scrollTop)); });
   });
@@ -938,29 +992,13 @@
         if (!st) return;
         const read = new Set(st.read), starred = new Set(st.starred);
         shown.forEach((r) => { r.classList.toggle('read', read.has(r.dataset.id)); r.classList.toggle('starred', starred.has(r.dataset.id)); });
+        syncToday();
       })
       .catch(() => {});
   });
-  // Today's paper leaves out what has been read anywhere, but its snapshot predates the story just opened from it:
-  // fetch the same edition again (no recompile) so stories read since leave, the next one taking the opened one's
-  // place on screen (paperPlace). A Back that missed htmx's cache already came from the server.
-  document.addEventListener('click', (e) => {
-    const a = e.target.closest && e.target.closest('.pstory[id] a[href^="/items/"]');
-    const ins = a && $('#insight');
-    if (ins) ins.dataset.opened = a.closest('.pstory[id]').id;
-  });
-  document.body.addEventListener('htmx:historyRestore', (e) => {
-    const ins = $('#insight'), head = ins && $('[data-edition]', ins);
-    if (!head || !window.htmx || (e.detail && e.detail.cacheMiss)) return;
-    const opened = ins.dataset.opened; delete ins.dataset.opened;
-    setTimeout(() => { // after htmx puts the window's scroll back (phones)
-      const anchor = (opened && document.getElementById(opened)) || $$('.pstory[id], .psection[id]', ins).find((n) => n.getBoundingClientRect().bottom > 0);
-      window.htmx.ajax('GET', '/insights/' + head.dataset.edition, { source: anchor || ins, target: '#insight', swap: 'innerHTML' });
-    }, 0);
-  });
-  document.body.addEventListener('paper-tuned-more', () => toast('More like this: its tag and sources gained weight'));
-  document.body.addEventListener('paper-tuned-less', () => toast('Less of this: its tag and sources lost weight'));
-  document.body.addEventListener('paper-tuned-reset', () => toast('Tuning reset for this story'));
+  document.body.addEventListener('paper-tuned-more', () => toast('Today will show more like this'));
+  document.body.addEventListener('paper-tuned-less', () => toast('Today will show less like this'));
+  document.body.addEventListener('paper-tuned-reset', () => toast('Back to neutral'));
 
   document.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
@@ -972,6 +1010,7 @@
     const key = e.key;
     if (pendingG) {
       pendingG = false; clearTimeout(pendingTimer);
+      if (key === 't') { location.href = '/'; e.preventDefault(); return; }
       if (key === 'g') { location.href = '/reader/unread'; e.preventDefault(); return; }
       if (key === 'a') { location.href = '/reader/all'; e.preventDefault(); return; }
       if (key === 's') { location.href = '/reader/starred'; e.preventDefault(); return; }
@@ -986,15 +1025,16 @@
         if ((key === 'Enter' || key === ' ') && !(e.target.classList && e.target.classList.contains('item')) && key === ' ') return;
         if (key === 'Enter' && e.target.closest && e.target.closest('a, button, summary, details')) return;
         e.preventDefault();
-        const s = selected();
+        const s = e.target.closest && e.target.closest('a.item') ? e.target : selected();
         if (!s) { move(1, true); break; }
-        if (selectionMatchesArticle() && key === 'o') {
+        if (key === 'o' && storyOpen()) { closeStory(); break; }
+        if (selectionMatchesArticle() && key === 'o' && !onToday()) {
           const a = $('#article');
           if (a) a.innerHTML = '<div class="empty-state"><div class="empty-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 12h8M8 15h5"/></svg></div><div class="empty-title">Collapsed</div><p>Press <kbd>o</kbd> to open it again, or <kbd>j</kbd> for the next item.</p></div>';
           relocateToolbar();
           if (isMobile()) setPane('list');
         }
-        else open(s);
+        else { if (s !== selected()) select(s); open(s); }
         break;
       }
       case 's': e.preventDefault(); stateKey('star'); break;
@@ -1024,10 +1064,13 @@
       case '?': e.preventDefault(); toggleShortcuts(true); break;
       case 'b': { e.preventDefault(); openSaveDialog(); break; }
       case 'Escape': {
-        const a = app();
+        if ($('dialog[open]')) return;
+        const a = app(), menus = $$('details.menu[open]');
+        if (menus.length) { menus.forEach((m) => m.removeAttribute('open')); break; }
+        if (settingsOpen()) { closeSettings(); break; }
         if (a && a.dataset.pane === 'nav' && !mqWide.matches) { setPane('list'); break; }
         if (isMobile() && a && a.dataset.pane === 'article') { setPane('list'); break; }
-        $$('details.menu[open]').forEach((d2) => d2.removeAttribute('open'));
+        closeStory();
         break;
       }
       default: return;
@@ -1036,7 +1079,7 @@
 
   // ---- Ask about this article (partials/chat.html): questions are posted with fetch and the answer streams back as
   // server-sent events (status / delta / done / error). The text streams in plain; "done" swaps in the server's
-  // rendering with citations and sources. A panel lives in #chat-slot-<item id> (the reader's article, a paper story).
+  // rendering with citations and sources. A panel lives in #chat-slot-<item id>.
   function chatSlot(id) { return document.getElementById('chat-slot-' + id); }
   function chatInput(panel) { return panel ? panel.querySelector('.chat-input') : null; }
   function chatNode(tag, cls, text) { const el = document.createElement(tag); if (cls) el.className = cls; if (text != null) el.textContent = text; return el; }
@@ -1047,14 +1090,24 @@
     t.focus({ preventScroll: true });
   }
   function openChat(id) {
-    const slot = chatSlot(id); if (!slot) return;
+    const slot = chatSlot(id); if (!slot || !window.htmx) return Promise.resolve(null);
     const panel = slot.querySelector('.chat');
-    if (panel) { panel.classList.remove('collapsed'); focusChat(panel); return; }
-    if (!window.htmx) return;
-    window.htmx.ajax('GET', '/items/' + id + '/chat', { target: slot, swap: 'innerHTML' })
-      .then(() => focusChat(slot.querySelector('.chat')))
-      .catch(() => toast("Couldn't open the chat. Try again.", { kind: 'error' }));
+    if (panel) { panel.classList.remove('collapsed'); focusChat(panel); return Promise.resolve(panel); }
+    return window.htmx.ajax('GET', '/items/' + id + '/chat', { target: slot, swap: 'innerHTML' })
+      .then(() => { const p = slot.querySelector('.chat'); if (p) p.classList.remove('collapsed'); focusChat(p); return p; })
+      .catch(() => { toast("Couldn't open the chat. Try again.", { kind: 'error' }); return null; });
   }
+  // The field under the story starts the conversation, which then has a field of its own.
+  document.addEventListener('submit', (e) => {
+    const form = e.target.closest && e.target.closest('form[data-ask-form]'); if (!form) return;
+    e.preventDefault();
+    const field = form.elements.question, q = field.value.trim(), art = currentArticle();
+    if (!q || !art) { field.focus(); return; }
+    openChat(art.dataset.id).then((panel) => {
+      const t = chatInput(panel); if (!t) return;
+      field.value = ''; t.value = q; sendChat(t.form);
+    });
+  });
   function sseEvents(buffer, onEvent) {
     let i;
     while ((i = buffer.indexOf('\n\n')) !== -1) {
@@ -1142,24 +1195,12 @@
     if (!t.classList || !t.classList.contains('chat-input')) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(t.form); }
   });
-  // The paper re-renders a story (tuning) or itself (read, removed): open chats come back with it.
-  let openChats = null;
-  document.body.addEventListener('htmx:beforeSwap', (e) => {
-    const t = e.detail && e.detail.target;
-    openChats = t && (t.id === 'insight' || t.classList.contains('pstory')) ? $$('.chat-slot', t).filter((s) => s.querySelector('.chat')).map((s) => s.id) : null;
-  });
-  document.body.addEventListener('htmx:afterSwap', () => {
-    if (!openChats || !window.htmx) { openChats = null; return; }
-    openChats.forEach((id) => { const s = document.getElementById(id); if (s && !s.querySelector('.chat')) window.htmx.ajax('GET', '/items/' + id.slice('chat-slot-'.length) + '/chat', { target: s, swap: 'innerHTML' }); });
-    openChats = null;
-  });
-
   // Click selection (htmx opens the article on click).
   document.addEventListener('click', (e) => {
     const row = e.target.closest('#list-body .item');
     if (row && !e.target.closest('.sources, .cluster-list')) {
       select(row);
-      if (isMobile()) { if (app() && app().dataset.pane === 'list') expectArticle('right'); setPane('article'); }
+      if (isMobile()) { if (app() && app().dataset.pane === 'list') expectArticle('right'); setPane('article'); } else openStory();
     }
   });
 
@@ -1170,7 +1211,7 @@
   // pan-y on these surfaces, so vertical scrolling and pinch zoom stay the browser's: a pan it claims arrives here as
   // pointercancel. Nothing runs while the page is pinch-zoomed (horizontal panning then belongs to the zoom).
   const EDGE = 28, SLOP = 10;
-  const NO_DRAG = 'input, textarea, select, [contenteditable="true"], details.menu, dialog, .ctxmenu, .ctx-backdrop, .sources, .cluster-expansion, .tags-row, .chip-row';
+  const NO_DRAG = 'input, textarea, select, [contenteditable="true"], details.menu, dialog, .ctxmenu, .ctx-backdrop, .sources, .cluster-expansion, .tags-row, .strip, .source-tabs';
   const ICONS = {
     read: '<path d="M5 12.5l4.5 4.5L19 7"/>',
     unread: '<circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/>',
@@ -1212,7 +1253,7 @@
     delete u.dataset.side; delete u.dataset.armed;
     return u;
   }
-  // The pill that says where a page drag goes ("Next" and its title, "List", "Folders").
+  // The pill that says where a page drag goes ("Next" and its title, "List", "Menu").
   function peek(side, label, title, icon) {
     let p = $('#swipe-peek');
     if (!p) { p = document.createElement('div'); p.id = 'swipe-peek'; p.className = 'swipe-peek'; p.setAttribute('aria-hidden', 'true'); document.body.appendChild(p); }
@@ -1233,7 +1274,7 @@
       return true;
     }
     if (d.kind === 'back') { if (dx < 0) return false; d.max = w; d.threshold = w * 0.3; d.peek = peek('left', 'Back to', 'the list', 'back'); return true; }
-    if (d.kind === 'folders') { if (dx < 0) return false; d.max = w * 0.5; d.threshold = w * 0.22; d.peek = peek('left', 'Open', 'Folders', 'list'); return true; }
+    if (d.kind === 'folders') { if (dx < 0) return false; d.max = w * 0.5; d.threshold = w * 0.22; d.peek = peek('left', 'Open', 'Menu', 'list'); return true; }
     if (d.kind === 'close-nav') { if (dx > 0) return false; d.max = w; d.threshold = w * 0.3; d.peek = peek('right', 'Back to', 'the list', 'forward'); return true; }
     if (d.kind === 'page') {
       d.threshold = Math.min(140, w * 0.3);
@@ -1271,7 +1312,7 @@
         d.dir = dir; d.armed = false;
         const to = dir > 0 ? d.next : d.prev;
         if (to) d.peek = peek(dir > 0 ? 'right' : 'left', dir > 0 ? 'Next' : 'Previous', rowTitle(to), dir > 0 ? 'forward' : 'back');
-        else if (dir > 0 && d.atEnd) d.peek = peek('right', 'That was the last item', 'Back to the list', 'list');
+        else if (dir > 0 && d.atEnd) d.peek = peek('right', 'That was the last story', 'Back to the list', 'list');
         else { d.peek = null; dropPeek(); }
       }
       const open = dir > 0 ? (d.next || d.atEnd) : d.prev;
@@ -1333,7 +1374,7 @@
     if (!commit) { settle(d.el); return; }
     if (d.kind === 'page') {
       const dir = d.dx < 0 ? 1 : -1;
-      if (dir > 0 && !d.next) { slideOut(d.el, false, () => { toast('That was the last item'); setPane('list'); resetEl(d.el); }); return; }
+      if (dir > 0 && !d.next) { slideOut(d.el, false, () => { toast('That was the last story'); setPane('list'); resetEl(d.el); }); return; }
       pendingEnter = dir > 0 ? 'right' : 'left';
       slideOut(d.el, dir < 0, () => {
         move(dir, true);
@@ -1488,7 +1529,7 @@
     consumeSeeds(document);
     $$('details.menu > summary').forEach((s) => { if (!s.hasAttribute('aria-haspopup')) s.setAttribute('aria-haspopup', 'menu'); s.setAttribute('aria-expanded', s.parentElement.open ? 'true' : 'false'); });
     const art = currentArticle();
-    if (art) { const row = document.getElementById('item-' + art.dataset.id); if (row) select(row); }
+    if (art) { const row = rowFor(art.dataset.id, art.dataset.cluster); if (row) select(row); }
     updatePos();
     watchSentinels();
     gestureTips();
@@ -1503,6 +1544,8 @@
 // Shift+right-click keeps the browser's own menu. Items reuse the same endpoints the toolbar and
 // Manage pages use; mark-all-read goes through htmx so its Undo toast seed is consumed as usual.
 (function () {
+  if (window.__pensieveMenus) return; // boosted pages run this file again
+  window.__pensieveMenus = true;
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const toast = (t, o) => (window.pensieveToast ? window.pensieveToast(t, o) : null);
@@ -1582,27 +1625,13 @@
     window.htmx.ajax('POST', path, { target: '#ctx-sink', swap: 'innerHTML', values: { csrf_token: csrf() }, headers: { 'X-CSRF-Token': csrf() } })
       .then(() => { countsChanged(); refreshList(); const sink = $('#ctx-sink'); if (sink && !sink.querySelector('.toast-seed') && !sink.querySelector('.toast')) toast('Marked ' + label + ' as read'); if (sink) setTimeout(() => { sink.innerHTML = ''; }, 100); });
   }
-  function selectRow(row) {
-    $$('#list-body .item.selected').forEach((r) => { r.classList.remove('selected'); r.setAttribute('aria-selected', 'false'); r.tabIndex = -1; });
-    row.classList.add('selected'); row.setAttribute('aria-selected', 'true'); row.tabIndex = 0;
-  }
-  function toggle(row, action) {
-    const id = row.dataset.id;
-    const on = row.classList.contains(action === 'star' ? 'starred' : 'read');
-    const path = '/items/' + id + '/' + (action === 'star' ? (on ? 'unstar' : 'star') : (on ? 'unread' : 'read'));
-    post(path).then((r) => {
-      if (!r.ok) { toast("That didn't save"); return; }
-      row.classList.toggle(action === 'star' ? 'starred' : 'read', !on);
-      toast(action === 'star' ? (on ? 'Unstarred' : 'Starred') : (on ? 'Marked unread' : 'Marked read'));
-      countsChanged();
-    });
-  }
+  const reader = () => window.pensieveReader;
   function markAbove(row) {
-    const rows = $$('#list-body .item'); const upto = rows.indexOf(row);
+    const rows = $$('#list-body .item').filter((r) => r.offsetParent); const upto = rows.indexOf(row);
     const targets = rows.slice(0, upto).filter((r) => !r.classList.contains('read')).slice(0, 200);
-    if (!targets.length) { toast('Nothing unread above this item'); return; }
+    if (!targets.length) { toast('Nothing unread above this story'); return; }
     Promise.all(targets.map((r) => post('/items/' + r.dataset.id + '/read').then((res) => { if (res.ok) r.classList.add('read'); return res.ok; })))
-      .then((oks) => { const n = oks.filter(Boolean).length; toast('Marked ' + n + (n === 1 ? ' item' : ' items') + ' above as read'); countsChanged(); });
+      .then((oks) => { const n = oks.filter(Boolean).length; toast('Marked ' + n + (n === 1 ? ' story' : ' stories') + ' above as read'); countsChanged(); reader().sync(); });
   }
   function rowItems(row) {
     const id = row.dataset.id, url = row.dataset.url;
@@ -1610,12 +1639,13 @@
     const items = [
       { label: 'Open', hint: 'o', run: () => { if (window.htmx) window.htmx.trigger(row, 'open'); else row.click(); } },
       '-',
-      { label: read ? 'Mark unread' : 'Mark read', hint: 'm', run: () => toggle(row, 'read') },
-      { label: starred ? 'Unstar' : 'Star', hint: 's', run: () => toggle(row, 'star') },
-      { label: 'Mark items above as read', run: () => markAbove(row) },
+      { label: read ? 'Mark unread' : 'Mark read', hint: 'm', run: () => reader().toggle('read', row) },
+      { label: starred ? 'Unstar' : 'Star', hint: 's', run: () => reader().toggle('star', row) },
+      { label: 'Mark everything above read', run: () => markAbove(row) },
       '-',
-      { label: 'Summarize with AI', run: () => { if (window.htmx) window.htmx.trigger(row, 'open'); setTimeout(() => { const b = $('#article-toolbar [data-action="summarize"]'); if (b && ($('#article article') || {}).dataset && $('#article article').dataset.id === id) b.click(); }, 700); } },
+      { label: 'Summarize', run: () => { if (window.htmx) window.htmx.trigger(row, 'open'); setTimeout(() => { const b = $('#article-toolbar [data-action="summarize"]'); if (b && ($('#article article') || {}).dataset && $('#article article').dataset.id === id) b.click(); }, 700); } },
     ];
+    if (reader().onToday()) items.push({ label: 'Remove from Today', run: () => reader().hideStory(row) });
     if (url) {
       items.push('-', { label: 'Open original in a new tab', hint: 'v', run: () => window.open(url, '_blank', 'noopener') }, { label: 'Copy link', run: () => copy(url) });
       if (navigator.share) items.push({ label: 'Share…', run: () => navigator.share({ title: nameOf(row) || document.title, url }).catch(() => {}) });
@@ -1625,7 +1655,7 @@
   function folderChoices() {
     const out = [];
     $$('#nav [data-drop-folder]').forEach((el) => {
-      const id = el.dataset.dropFolder; const label = id ? nameOf(el) : 'Inbox (unfiled)';
+      const id = el.dataset.dropFolder; const label = id ? nameOf(el) : 'No folder';
       if (!out.some((o) => o.id === id)) out.push({ id, label });
     });
     return out;
@@ -1642,7 +1672,7 @@
       { label: 'Rename…', run: () => ask({ title: 'Rename feed', body: 'Shown in the sidebar and lists.', input: name, label: 'Rename' }).then((v) => { if (typeof v === 'string' && v && v !== name) post('/manage/feeds/' + id + '/rename', { title: v }).then((r) => { if (r.ok) { toast('Renamed to ' + v); countsChanged(); } }); }) },
       { label: 'Move to folder…', run: () => {
         const choices = folderChoices().map((c) => ({ label: c.label, run: () => post('/manage/feeds/' + id + '/move', { folder_id: c.id }).then((r) => { if (r.ok) { toast('Moved to ' + c.label); countsChanged(); } else toast("Couldn't move the feed"); }) }));
-        if (!choices.length) { toast('No folders yet. Create one under Manage → Folders.'); return; }
+        if (!choices.length) { toast('No folders yet. Create one under Settings → Folders.'); return; }
         const rect = a.getBoundingClientRect(); build([{ head: 'Move ' + name + ' to' }].concat(choices), rect.right, rect.top);
       } },
       { label: 'Pause fetching', run: () => post('/manage/feeds/' + id + '/pause').then((r) => toast(r.ok ? 'Paused ' + name : "Couldn't pause")) },
@@ -1660,12 +1690,12 @@
       { label: 'Mark all as read', run: () => markView('/reader/folder/' + id + '/mark-read', name) },
       '-',
       { label: 'Rename…', run: () => ask({ title: 'Rename folder', input: name, label: 'Rename' }).then((v) => { if (typeof v === 'string' && v && v !== name) post('/manage/folders/' + id + '/rename', { name: v }).then((r) => { if (r.ok) { toast('Renamed to ' + v); countsChanged(); } }); }) },
-      { label: 'Delete folder…', danger: true, run: () => ask({ title: 'Delete ' + name + '?', body: 'Its feeds stay subscribed and move to Inbox.', label: 'Delete folder', danger: true }).then((ok) => { if (ok === true) post('/manage/folders/' + id + '/delete').then((r) => { if (r.ok) { toast('Deleted ' + name); countsChanged(); if (here) location.href = '/reader/unread'; } else toast("Couldn't delete the folder"); }); }) },
+      { label: 'Delete folder…', danger: true, run: () => ask({ title: 'Delete ' + name + '?', body: 'Its feeds stay subscribed and keep working without a folder.', label: 'Delete folder', danger: true }).then((ok) => { if (ok === true) post('/manage/folders/' + id + '/delete').then((r) => { if (r.ok) { toast('Deleted ' + name); countsChanged(); if (here) location.href = '/reader/unread'; } else toast("Couldn't delete the folder"); }); }) },
     ];
   }
   function articleItems() {
     // Mirror the header toolbar so the two never disagree.
-    const buttons = $$('#article-toolbar .toolbar > [data-action]');
+    const buttons = $$('#article-toolbar [data-action]').filter((b) => !b.classList.contains('today-only') || reader().onToday());
     if (!buttons.length) return null;
     const items = [];
     buttons.forEach((b) => {
@@ -1688,7 +1718,7 @@
     const folder = t.closest('#nav .nav-item[data-drop-folder]');
     // Long-press only fires on the article header (title, meta, toolbar), never on the body text.
     const article = t.closest(longPress ? '#article article.article > .article-header, #article-pane .article-head' : '#article article.article, #article-pane .article-head');
-    if (row) { selectRow(row); return rowItems(row); }
+    if (row) { reader().select(row, { still: true }); return rowItems(row); }
     if (feed) return feedItems(feed);
     if (folder && folder.dataset.dropFolder) return folderItems(folder);
     if (article) return articleItems();
@@ -1750,6 +1780,8 @@
 
 // ---- Web-page fallback: embed the original page on demand (sandboxed, no referrer) ----
 (function () {
+  if (window.__pensieveEmbed) return;
+  window.__pensieveEmbed = true;
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-embed-toggle]'); if (!b) return;
     e.preventDefault();

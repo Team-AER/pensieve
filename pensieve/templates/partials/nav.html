@@ -1,67 +1,58 @@
 {% import "_macros.html" as m %}
-<div class="nav-head" role="group" aria-label="Folders and feeds">
-  <span class="nav-head-title">Folders</span>
-  <button type="button" class="btn btn-icon btn-ghost" data-pane-switch="list" aria-label="Close folders">{{ m.icon('close', 20) }}</button>
-</div>
-{# Phones have no tab bar: the rest of the app lives here. #}
-<nav class="nav-section nav-apps" aria-label="Pensieve">
-  <a class="nav-item{% if view.name == 'search' %} active{% endif %}" href="/search"><span class="row">{{ m.icon('search') }} Search</span></a>
-  <a class="nav-item" href="/insights"><span class="row">{{ m.icon('chart') }} Insights</span></a>
-  <a class="nav-item" href="/manage/feeds"><span class="row">{{ m.icon('gear') }} Manage</span></a>
-</nav>
-<div class="nav-section">
-  <a class="nav-item{% if view.kind == 'unread' %} active{% endif %}" href="/reader/unread" data-key="ga" {% if view.kind == 'unread' %}aria-current="page"{% endif %}><span class="row">{{ m.icon('inbox') }} All unread</span><span class="count">{{ nav.total_unread }}</span></a>
-  <a class="nav-item{% if view.kind == 'all' %} active{% endif %}" href="/reader/all" {% if view.kind == 'all' %}aria-current="page"{% endif %}><span class="row">{{ m.icon('layers') }} All items</span></a>
-  <a class="nav-item{% if view.kind == 'starred' %} active{% endif %}" href="/reader/starred" {% if view.kind == 'starred' %}aria-current="page"{% endif %}><span class="row">{{ m.icon('star') }} Starred</span><span class="count">{{ nav.starred }}</span></a>
-  <a class="nav-item{% if view.kind == 'saved' %} active{% endif %}" href="/reader/saved" data-key="gb" {% if view.kind == 'saved' %}aria-current="page"{% endif %}><span class="row">{{ m.icon('bookmark') }} Saved</span><span class="count">{{ nav.saved }}</span></a>
-  <a class="nav-item" href="/insights"><span class="row ai-mark">{{ m.icon('sparkle') }} <span style="color:var(--ink)">Today's digest</span></span><span class="chip chip-ai chip-sm">AI</span></a>
+{% set kind = view.kind if view else '' %}
+{% set key = view.key if view else none %}
+{% macro item(href, label, icon, on, count=none, data_key='', attrs='') -%}
+<a class="nav-item{% if on %} active{% endif %}" href="{{ href }}"{% if data_key %} data-key="{{ data_key }}"{% endif %}{% if on %} aria-current="page"{% endif %} {{ attrs|safe }}><span class="row">{{ m.icon(icon, 18) }} <span class="ellipsis">{{ label }}</span></span>{% if count is not none %}<span class="count">{{ count }}</span>{% endif %}</a>
+{%- endmacro %}
+{% macro feed_item(feed, n) -%}
+{% set on = kind == 'feed' and key == feed.id|string %}
+<a class="nav-item nav-feed{% if on %} active{% endif %}" href="/reader/feed/{{ feed.id }}" draggable="true" data-feed-id="{{ feed.id }}"{% if on %} aria-current="page"{% endif %}>
+  <span class="row"><img class="favicon" src="/favicons/{{ feed.id }}" alt="" width="14" height="14" loading="lazy"><span class="grow ellipsis">{{ feed.title or feed.url }}</span></span><span class="count">{{ n }}</span>
+</a>
+{%- endmacro %}
+<div class="nav-head">
+  <a class="brand" href="/">{{ m.icon('mark', 22) }} <span>Pensieve</span></a>
+  <button type="button" class="btn btn-icon btn-ghost nav-close" data-pane-switch="list" aria-label="Close the menu">{{ m.icon('close', 18) }}</button>
 </div>
 <div class="nav-section">
-  <div class="eyebrow nav-eyebrow">Folders</div>
+  {% if ai_on(user, 'paper') %}{{ item('/', 'Today', 'today', kind == 'today') }}{% endif %}
+  {{ item('/reader/unread', 'Unread', 'inbox', kind == 'unread', nav.total_unread if nav else none, 'ga') }}
+  {{ item('/reader/starred', 'Starred', 'star', kind == 'starred', nav.starred if nav else none) }}
+  {{ item('/reader/saved', 'Saved', 'bookmark', kind == 'saved', nav.saved if nav else none, 'gb') }}
+  {{ item('/search', 'Search and ask', 'search', kind == 'search') }}
+</div>
+{% if nav %}
+<div class="nav-section" role="group" aria-labelledby="nav-folders">
+  <div class="nav-label" id="nav-folders">Folders</div>
   {% for fn in nav.folders %}
-  <a class="nav-item{% if view.kind == 'folder' and view.key == fn.folder.id|string %} active{% endif %}" href="/reader/folder/{{ fn.folder.id }}" data-drop-folder="{{ fn.folder.id }}" {% if view.kind == 'folder' and view.key == fn.folder.id|string %}aria-current="page"{% endif %}>
-    <span class="row">{{ m.icon('folder') }} <span class="ellipsis">{{ fn.folder.name }}</span></span><span class="count">{{ fn.count }}</span>
+  {% set on = kind == 'folder' and key == fn.folder.id|string %}
+  <a class="nav-item{% if on %} active{% endif %}" href="/reader/folder/{{ fn.folder.id }}" data-drop-folder="{{ fn.folder.id }}"{% if on %} aria-current="page"{% endif %}>
+    <span class="row">{{ m.icon('folder', 18) }} <span class="ellipsis">{{ fn.folder.name }}</span></span><span class="count">{{ fn.count }}</span>
   </a>
-  {% if (view.kind == 'folder' and view.key == fn.folder.id|string) or (view.kind == 'feed' and fn.feeds|selectattr('0.id', 'equalto', view.feed_id)|list) %}
-    {% for feed, n in fn.feeds %}
-    <a class="nav-item nav-feed{% if view.kind == 'feed' and view.key == feed.id|string %} active{% endif %}" href="/reader/feed/{{ feed.id }}" draggable="true" data-feed-id="{{ feed.id }}" {% if view.kind == 'feed' and view.key == feed.id|string %}aria-current="page"{% endif %}>
-      <span class="row"><img class="favicon" src="/favicons/{{ feed.id }}" alt="" width="14" height="14" loading="lazy"><span class="grow ellipsis">{{ feed.title or feed.url }}</span></span><span class="count">{{ n }}</span>
-    </a>
-    {% endfor %}
+  {% if on or (kind == 'feed' and fn.feeds|selectattr('0.id', 'equalto', view.feed_id)|list) %}
+    {% for feed, n in fn.feeds %}{{ feed_item(feed, n) }}{% endfor %}
   {% endif %}
   {% else %}
   <div class="nav-empty muted">No folders yet. <a href="/manage/folders">Create one</a>.</div>
   {% endfor %}
 </div>
 {% if nav.inbox %}
-<div class="nav-section">
-  <div class="eyebrow nav-eyebrow" data-drop-folder="">Inbox <span class="faint">unfiled</span></div>
-  {% for feed, n in nav.inbox %}
-  <a class="nav-item nav-feed{% if view.kind == 'feed' and view.key == feed.id|string %} active{% endif %}" href="/reader/feed/{{ feed.id }}" draggable="true" data-feed-id="{{ feed.id }}" {% if view.kind == 'feed' and view.key == feed.id|string %}aria-current="page"{% endif %}>
-    <span class="row"><img class="favicon" src="/favicons/{{ feed.id }}" alt="" width="14" height="14" loading="lazy"><span class="grow ellipsis">{{ feed.title or feed.url }}</span></span><span class="count">{{ n }}</span>
-  </a>
-  {% endfor %}
+<div class="nav-section" role="group" aria-labelledby="nav-unfiled">
+  <div class="nav-label" id="nav-unfiled" data-drop-folder="">No folder</div>
+  {% for feed, n in nav.inbox %}{{ feed_item(feed, n) }}{% endfor %}
 </div>
 {% endif %}
-{% if nav.user_tags %}
-<div class="nav-section">
-  <div class="eyebrow nav-eyebrow">Tags</div>
-  {% for name, n in nav.user_tags %}
-  <a class="nav-item{% if view.kind == 'tag' and view.key == name %} active{% endif %}" href="/reader/tag/{{ name|urlencode }}" {% if view.kind == 'tag' and view.key == name %}aria-current="page"{% endif %}><span class="row">{{ m.icon('tag') }} <span class="ellipsis">{{ name }}</span></span><span class="count">{{ n }}</span></a>
+{% if nav.user_tags or nav.ai_tags %}
+{% set in_tags = kind == 'tag' %}
+<details class="nav-section nav-tags"{% if in_tags %} open{% endif %}>
+  <summary class="nav-label">Tags {{ m.icon('chevron', 14) }}</summary>
+  {% for name, n in nav.user_tags|list + nav.ai_tags|list %}
+  {{ item('/reader/tag/' ~ (name|urlencode), name, 'tag', in_tags and key == name, n) }}
   {% endfor %}
-</div>
+</details>
 {% endif %}
-<div class="nav-section">
-  <div class="eyebrow nav-eyebrow">AI tags <span class="chip chip-ai">auto</span></div>
-  {% for name, n in nav.ai_tags %}
-  <a class="nav-item{% if view.kind == 'tag' and view.key == name %} active{% endif %}" href="/reader/tag/{{ name|urlencode }}" {% if view.kind == 'tag' and view.key == name %}aria-current="page"{% endif %}><span class="row"><span class="ai-mark">{{ m.icon('sparkle') }}</span> <span class="ellipsis">{{ name }}</span></span><span class="count">{{ n }}</span></a>
-  {% else %}
-  <div class="nav-empty muted">Suggested tags appear here as new articles arrive.</div>
-  {% endfor %}
-</div>
-{% if nav.inbox %}
-<div class="nav-spacer"></div>
-<div class="inbox-notice">
-  Inbox has <strong>{{ nav.inbox|length }} feed{{ 's' if nav.inbox|length != 1 }}</strong> waiting for a folder. <a href="/manage/feeds?folder=inbox">Review suggestions</a>
-</div>
 {% endif %}
+<div class="nav-section nav-end">
+  <button type="button" class="nav-item nav-button save-open" data-open-dialog="#save-dialog" title="Add a feed or link (b)"><span class="row">{{ m.icon('plus', 18) }} <span>Add feed or link</span></span></button>
+  {{ item('/manage/feeds', 'Settings', 'gear', kind == 'settings', attrs='data-settings') }}
+</div>

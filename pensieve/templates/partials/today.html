@@ -1,0 +1,60 @@
+{% import "_macros.html" as m %}
+{# An edition of Today (partials of reader.html's list). One markup for both layouts: today.css spreads it over the
+   page, and folds it into a plain list once a story is open. reader.js keeps the bars and the counts in step. #}
+{% set day = edition.period|date_long if edition else now()|local_day %}
+<div class="today" id="today"{% if edition %} data-edition="{{ edition.id }}"{% endif %}{% if is_today %} data-live="1"{% endif %}>
+<header class="today-top">
+  <div class="today-title">
+    <h1 class="list-title">{{ day }}</h1>
+    {% if sections %}<p class="list-counts" id="today-left" data-total="{{ total }}">{% if unread %}{{ unread }} of {{ total }} stories left{% else %}All {{ total }} stories read{% endif %}</p>{% endif %}
+  </div>
+  <div class="pane-head list-head">
+    <button type="button" class="btn btn-icon btn-ghost nav-toggle" data-pane-switch="nav" aria-label="Menu" aria-controls="nav">{{ m.icon('menu', 20) }}</button>
+    <span class="grow"></span>
+    {% if paper_on %}
+    {% include "partials/edition_listen.html" %}
+    <details class="menu" id="editions-menu">
+      <summary class="btn btn-icon btn-ghost" title="Earlier editions and briefings" aria-label="Earlier editions and briefings" aria-haspopup="menu">{{ m.icon('clock', 18) }}</summary>
+      <div class="menu-body" role="menu" aria-label="Earlier editions and briefings">
+        <div class="menu-label">Briefings</div>
+        <a class="menu-item" role="menuitem" href="/insights/digest">Digest</a>
+        <a class="menu-item" role="menuitem" href="/insights/weekly">Weekly review</a>
+        <a class="menu-item" role="menuitem" href="/insights/world-brief" hx-boost="false">World Brief</a>
+        {% if history|length > 1 or not is_today %}
+        <div class="menu-sep"></div>
+        <div class="menu-label">Editions</div>
+        {% if not is_today %}<a class="menu-item" role="menuitem" href="/">Today</a>{% endif %}
+        {% for h in history %}{% if not (is_today and h.id == edition.id) %}<a class="menu-item{% if edition and h.id == edition.id %} on{% endif %}" role="menuitem" href="/insights/{{ h.id }}">{{ h.period|date_long }}</a>{% endif %}{% endfor %}
+        {% endif %}
+      </div>
+    </details>
+    <a class="btn btn-icon btn-ghost" href="/manage/today" data-settings title="Arrange sections" aria-label="Arrange sections">{{ m.icon('tune', 18) }}</a>
+    {% endif %}
+    {% if sections %}
+    <form class="inline" method="post" action="/insights/paper/{{ edition.id }}/read" hx-boost="false" data-mark-read="all">{{ m.csrf_field(csrf_token) }}<button class="btn btn-icon btn-ghost" type="submit" data-mark-all title="Mark all read (Shift A)" aria-label="Mark all read"{% if not unread %} disabled{% endif %}>{{ m.icon('checks', 18) }}</button></form>
+    {% endif %}
+  </div>
+</header>
+{% if saved %}<div class="toast-seed" hidden data-toast="Saved, and Today is updated."></div>{% endif %}
+{% if not paper_on %}
+{{ m.empty_state('Today is switched off', 'Turn on “Today” under Settings → AI to see the day laid out in sections.', 'today', action='<a class="btn btn-sm" href="/manage/ai" data-settings>Open settings</a>'|safe) }}
+{% elif not sections %}
+{{ m.empty_state('Nothing here yet', 'No stories in the last ' ~ config.window_hours ~ ' hours. New ones appear as your feeds publish.', 'today', action='<a class="btn btn-sm" href="/manage/today" data-settings>Change what Today covers</a> <button type="button" class="btn btn-sm" data-open-dialog="#save-dialog">Add a feed</button>'|safe) }}
+{% else %}
+{# How the day splits, and how much of each part is read. Every segment is also the way to its section. #}
+<nav class="strip" aria-label="Sections">
+  {% for s in sections %}
+  <a class="seg-link" href="#sec-{{ s.key|replace(' ', '-') }}" data-for="sec-{{ s.key|replace(' ', '-') }}" style="flex-grow:{{ s.count }}" title="{{ s.title }}: {{ s.unread }} of {{ s.count }} left">
+    <i><b style="width:{{ (100 * (s.count - s.unread) / s.count)|round|int if s.count else 100 }}%"></b></i>
+    <span><u>{{ s.title }}</u> <em>{{ s.unread }}</em></span>
+  </a>
+  {% endfor %}
+</nav>
+<div class="list-body" id="list-body">
+  {% for section in sections if section.kind == 'front' %}{% include "partials/today_section.html" %}{% endfor %}
+  <div class="cols">
+    {% for section in sections if section.kind != 'front' %}{% include "partials/today_section.html" %}{% endfor %}
+  </div>
+</div>
+{% endif %}
+</div>

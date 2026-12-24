@@ -23,6 +23,7 @@ from pensieve.ai.world_brief import (
 )
 from pensieve.config import get_settings
 from pensieve.models import FEED_KIND_RSS, Feed, Insight, Item
+from pensieve.web.reader import View
 from pensieve.web.templating import DB, CsrfUser, CurrentUser, render
 
 router = APIRouter()
@@ -136,6 +137,7 @@ async def world_brief(request: Request, user: CurrentUser, session: DB, edition:
         request,
         "world_brief.html",
         {
+            "view": View("briefings", title="World Brief"),
             "edition": selected,
             "edition_date": date.fromisoformat(selected.period) if selected else None,
             "latest_is_stale": edition is None

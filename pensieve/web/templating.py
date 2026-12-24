@@ -10,6 +10,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
@@ -18,6 +19,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup, escape
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pensieve.ai.common import ai_on
 from pensieve.auth import current_user
 from pensieve.config import get_settings
 from pensieve.db import get_session
@@ -38,7 +40,9 @@ def _static_stamp() -> str:
         "world-brief.css",
         "app.js",
         "reader.js",
+        "today.css",
         "market-ticker.js",
+        "edition-audio.js",
         "sw.js",
         "manifest.webmanifest",
     ):
@@ -93,6 +97,14 @@ def reading_time(text: str | None, wpm: int = 220) -> str:
     words = len((text or "").split())
     minutes = max(1, math.ceil(words / wpm)) if words else 0
     return f"{minutes} min read" if minutes else ""
+
+
+def local_time(value: datetime) -> datetime:
+    """``value`` in the reader's timezone (the server's setting; UTC when that names no zone)."""
+    try:
+        return value.astimezone(ZoneInfo(get_settings().timezone))
+    except Exception:  # noqa: BLE001 - a bad zone name in the settings must not break a page
+        return value.astimezone(UTC)
 
 
 def date_long(value: str | datetime | None) -> str:
@@ -333,7 +345,7 @@ def chat_markdown(text: str | None, sources: dict[int, dict] | None = None) -> M
 
 FONT_SIZES = ("s", "m", "l", "xl")
 MEASURES = ("narrow", "normal", "wide")
-FONT_FAMILIES = ("sans", "serif", "system")
+FONT_FAMILIES = ("serif", "sans", "system")
 LINE_HEIGHTS = ("tight", "normal", "loose")
 TEXT_ALIGNS = ("left", "justify")
 
@@ -342,7 +354,7 @@ TEXT_ALIGNS = ("left", "justify")
 READING_PREFS: dict[str, tuple[tuple[str, ...], str]] = {
     "font_size": (FONT_SIZES, "m"),
     "measure": (MEASURES, "normal"),
-    "font_family": (FONT_FAMILIES, "sans"),
+    "font_family": (FONT_FAMILIES, "serif"),
     "line_height": (LINE_HEIGHTS, "normal"),
     "text_align": (TEXT_ALIGNS, "left"),
 }
@@ -430,6 +442,7 @@ def _build_env() -> Environment:
     env.filters["timeago"] = timeago
     env.filters["reading_time"] = reading_time
     env.filters["date_long"] = date_long
+    env.filters["local_day"] = lambda v: date_long(local_time(v))
     env.filters["snippet"] = snippet
     env.filters["host"] = host
     env.filters["filesize"] = filesize
@@ -440,6 +453,7 @@ def _build_env() -> Environment:
     env.globals["sparkline_points"] = sparkline_points
     env.globals["now"] = lambda: datetime.now(UTC)
     env.globals["static"] = static_url
+    env.globals["ai_on"] = ai_on
     env.globals["static_version"] = STATIC_VERSION
     return env
 
@@ -455,6 +469,15 @@ def is_htmx(request: Request) -> bool:
         and h.get("hx-boosted") != "true"
         and h.get("hx-history-restore-request") != "true"
     )
+
+
+PANEL_ID = "settings-body"
+
+
+def in_panel(request: Request) -> bool:
+    """The settings panel asked (reader.html's side panel): Manage pages render without their own page around them.
+    The header survives the redirect after a form is saved, so saving in the panel comes back to the panel."""
+    return request.headers.get("hx-target") == PANEL_ID
 
 
 def render(

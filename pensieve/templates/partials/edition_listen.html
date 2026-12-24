@@ -1,6 +1,14 @@
+{% import "_macros.html" as m %}
 {% if audio_edition and audio_chapters %}
+{% if compact is defined and not compact %}
 <div class="edition-listen" data-edition-audio="/insights/audio/{{ audio_edition.id }}" data-audio-revision="{{ speech_revision }}" data-audio-chapters="{{ audio_chapters }}" data-audio-voice="{{ audio_voice }}">
-  <button type="button" class="btn btn-primary" data-listen>Listen</button>
+  <button type="button" class="btn btn-primary" data-listen aria-label="Listen">{{ m.icon('listen', 18) }}{{ m.icon('pause', 18) }} <span data-listen-label>Listen</span></button>
   <span class="muted small" data-listen-status role="status"></span>
 </div>
+{% else %}
+<div class="edition-listen is-icon" data-edition-audio="/insights/audio/{{ audio_edition.id }}" data-audio-revision="{{ speech_revision }}" data-audio-chapters="{{ audio_chapters }}" data-audio-voice="{{ audio_voice }}">
+  <span class="muted small" data-listen-status role="status"></span>
+  <button type="button" class="btn btn-icon btn-ghost" data-listen title="Listen" aria-label="Listen">{{ m.icon('listen', 18) }}{{ m.icon('pause', 18) }}</button>
+</div>
+{% endif %}
 {% endif %}

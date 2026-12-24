@@ -17,12 +17,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pensieve.ai import chat, websearch
 from pensieve.ai.common import ai_on
-from pensieve.models import ItemChat, User
+from pensieve.models import User
 from pensieve.web.items import load_item
 from pensieve.web.templating import DB, CsrfUser, CurrentUser, chat_markdown, env, render
 
@@ -170,20 +169,4 @@ async def ask(
     return StreamingResponse(_relay(queue), media_type="text/event-stream", headers=SSE_HEADERS)
 
 
-async def chatted_items(session: AsyncSession, user: User, item_ids: list[str]) -> set[str]:
-    """Which of these items (ids as strings) already have a conversation."""
-    ids = []
-    for raw in item_ids:
-        try:
-            ids.append(uuid.UUID(str(raw)))
-        except ValueError:
-            continue
-    if not ids:
-        return set()
-    rows = await session.scalars(
-        select(ItemChat.item_id).where(ItemChat.user_id == user.id, ItemChat.item_id.in_(ids))
-    )
-    return {str(i) for i in rows}
-
-
-__all__ = ["chat_view", "chatted_items", "router", "sse"]
+__all__ = ["chat_view", "router", "sse"]

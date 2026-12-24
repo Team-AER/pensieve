@@ -1,57 +1,20 @@
-{# Application shell shared by reader, search, insights and manage: topbar, mobile tab bar, overlays. #}
+{# Application shell shared by every signed-in page: the sidebar, the settings panel, overlays. Pages pass ``view``
+   (what the sidebar marks as current) and, when they have them, the folder counts as ``nav``. #}
 {% import "_macros.html" as m %}
 
-{% macro account_menu(user) %}
-<details class="menu avatar-menu">
-  <summary class="btn-plain" aria-label="Account menu for {{ user.display_name or user.email }}" aria-haspopup="menu">{{ m.avatar(user) }}</summary>
-  <div class="menu-body" role="menu" aria-label="Account">
-    <div class="menu-user"><strong>{{ user.display_name or user.email }}</strong><span>{{ user.email }}</span></div>
-    <div class="menu-sep"></div>
-    <a class="menu-item mobile-only" role="menuitem" href="/">{{ m.icon('list', 14) }} Reader</a>
-    <a class="menu-item mobile-only" role="menuitem" href="/search">{{ m.icon('search', 14) }} Search</a>
-    <a class="menu-item mobile-only" role="menuitem" href="/insights">{{ m.icon('chart', 14) }} Insights</a>
-    <a class="menu-item" role="menuitem" href="/manage/account">{{ m.icon('user', 14) }} Profile and password</a>
-    <a class="menu-item" role="menuitem" href="/manage/tokens">{{ m.icon('key', 14) }} API tokens</a>
-    <a class="menu-item" role="menuitem" href="/manage/feeds">{{ m.icon('gear', 14) }} Manage</a>
-    <div class="menu-sep"></div>
-    <form method="post" action="/logout" hx-boost="false">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <button class="menu-item danger" role="menuitem" type="submit">{{ m.icon('logout', 14) }} Sign out</button>
-    </form>
-  </div>
-</details>
-{% endmacro %}
-
-{% macro topbar(user, active, q='', search=False) %}
-<header class="topbar">
-  <a class="brand" href="/">{{ m.icon('mark', 24) }} Pensieve</a>
-  <nav class="topnav" aria-label="Primary">
-    <a href="/" {% if active == 'reader' %}class="active" aria-current="page"{% endif %}>Reader</a>
-    <a href="/insights" {% if active == 'insights' %}class="active" aria-current="page"{% endif %}>Insights</a>
-    <a href="/manage/feeds" {% if active == 'manage' %}class="active" aria-current="page"{% endif %}>Manage</a>
-  </nav>
-  {% if search %}
-  <form class="search grow topbar-search" action="/search" method="get" role="search">
-    {{ m.icon('search') }}
-    <input type="search" name="q" id="global-search" placeholder="Search, or ask your reading" aria-label="Search your reading" value="{{ q }}" autocomplete="off">
-    <kbd class="touch-hidden" aria-hidden="true">/</kbd>
-  </form>
-  {% endif %}
-  <div class="topbar-spacer"></div>
-  <div class="topbar-actions">
-    <button type="button" class="btn btn-sm save-open" data-open-dialog="#save-dialog" title="Save a link (b)" aria-label="Save a link">{{ m.icon('bookmark-plus') }}<span class="btn-label">Save</span></button>
-    {{ account_menu(user) }}
-  </div>
-</header>
-{% endmacro %}
-
-{% macro tabbar(active) %}
-<nav class="tabbar" aria-label="Tabs">
-  <a href="/" {% if active == 'reader' %}class="active" aria-current="page"{% endif %} data-pane-switch="list">{{ m.icon('list', 22) }}Reader</a>
-  <a href="/search" {% if active == 'search' %}class="active" aria-current="page"{% endif %}>{{ m.icon('search', 22) }}Search</a>
-  <a href="/insights" {% if active == 'insights' %}class="active" aria-current="page"{% endif %}>{{ m.icon('chart', 22) }}Insights</a>
-  <a href="/manage/feeds" {% if active == 'manage' %}class="active" aria-current="page"{% endif %}>{{ m.icon('gear', 22) }}Manage</a>
+{% macro sidebar() %}
+<nav class="pane-nav" id="nav" aria-label="Library" hx-get="/reader/nav?view={{ view.name if view else '' }}" hx-trigger="{% if not nav %}load, {% endif %}counts-changed from:body delay:200ms" hx-swap="innerHTML">
+  {% include "partials/nav.html" %}
 </nav>
+<button type="button" class="nav-backdrop" data-pane-switch="list" aria-label="Close the menu" tabindex="-1"></button>
+{% endmacro %}
+
+{# Pages without a list: a slim bar holds the menu button wherever the sidebar is a drawer. #}
+{% macro topbar(title) %}
+<header class="topbar">
+  <button type="button" class="btn btn-icon btn-ghost nav-toggle" data-pane-switch="nav" aria-label="Menu" aria-controls="nav">{{ m.icon('menu', 20) }}</button>
+  <span class="topbar-title ellipsis">{{ title }}</span>
+</header>
 {% endmacro %}
 
 {# Progress bar, toast stack, live region and the shared confirm dialog. Rendered once per app page. #}
@@ -65,17 +28,27 @@
   <div class="dialog-foot"><button type="button" class="btn" data-dialog-cancel>Cancel</button><button type="button" class="btn btn-primary" data-dialog-confirm>Confirm</button></div>
 </dialog>
 <div id="ctx-sink" class="hidden" aria-hidden="true"></div>
+{# Settings beside the page rather than over it: reader.js loads the Manage pages into it (manage/panel.html). #}
+<aside class="settings-panel" id="settings" aria-labelledby="settings-title" hidden>
+  <header class="settings-head">
+    <h2 id="settings-title" tabindex="-1">Settings</h2>
+    <a class="btn btn-ghost btn-sm" href="/manage/feeds" title="Every setting on its own page">All settings</a>
+    <button type="button" class="btn btn-icon btn-ghost" data-settings-close title="Close (Esc)" aria-label="Close settings">{{ m.icon('close', 18) }}</button>
+  </header>
+  <div class="settings-body" id="settings-body" hx-boost="true" hx-target="#settings-body" hx-swap="innerHTML show:#settings-body:top" hx-push-url="false"></div>
+</aside>
 <dialog id="save-dialog" class="dialog" aria-labelledby="save-dialog-title">
   <form class="save-form" hx-post="/saved" hx-target="#save-result" hx-swap="innerHTML" hx-indicator="#save-submit" autocomplete="off">
-    <div class="dialog-head"><h2 id="save-dialog-title">{{ m.icon('bookmark-plus', 18) }} Save a link</h2><button type="button" class="btn btn-icon btn-sm btn-ghost" data-dialog-dismiss aria-label="Close">{{ m.icon('close') }}</button></div>
+    <div class="dialog-head"><h2 id="save-dialog-title">Add a feed or link</h2><button type="button" class="btn btn-icon btn-sm btn-ghost" data-dialog-dismiss aria-label="Close">{{ m.icon('close') }}</button></div>
     <div class="dialog-body col" style="gap:12px">
-      <p class="muted small" style="margin:0">Pensieve keeps a full copy of the page, as it renders, so it stays readable and searchable if the site changes or goes away.</p>
-      <div class="field"><label for="save-url">Link</label><input class="input" id="save-url" name="url" type="url" inputmode="url" placeholder="https://…" required></div>
-      <div class="field"><label for="save-tags">Tags <span class="faint">optional, comma separated</span></label><input class="input input-sm" id="save-tags" name="tags" placeholder="e.g. homelab, to-try"></div>
-      <div class="field"><label for="save-note">Note <span class="faint">optional</span></label><input class="input input-sm" id="save-note" name="note" placeholder="Why you're keeping it"></div>
+      <p class="muted small" style="margin:0">Follow a site to get what it publishes, or save one page: Pensieve keeps a full copy, so it stays readable if the site changes or goes away.</p>
+      <div class="field"><label for="save-url">Address</label><input class="input" id="save-url" name="url" type="url" inputmode="url" placeholder="https://…" required></div>
+      <div class="field"><label for="save-tags">Tags <span class="faint">for a saved page, comma separated</span></label><input class="input input-sm" id="save-tags" name="tags" placeholder="e.g. homelab, to-try"></div>
+      <div class="field"><label for="save-note">Note <span class="faint">for a saved page</span></label><input class="input input-sm" id="save-note" name="note" placeholder="Why you're keeping it"></div>
       <div id="save-result" aria-live="polite"></div>
+      <a class="small" href="/manage/saving">Bookmarklet and phone setup</a>
     </div>
-    <div class="dialog-foot"><a class="btn btn-ghost btn-sm" href="/manage/saving">Bookmarklet and phone setup</a><span class="grow"></span><button type="button" class="btn" data-dialog-dismiss>Cancel</button><button class="btn btn-primary" id="save-submit" type="submit">{{ m.icon('bookmark', 14) }} Save</button></div>
+    <div class="dialog-foot"><button type="button" class="btn" hx-post="/manage/feeds" hx-include="#save-url" hx-target="#save-result" hx-swap="innerHTML" hx-indicator="this">{{ m.icon('plus', 16) }} Follow as a feed</button><button class="btn btn-primary" id="save-submit" type="submit">{{ m.icon('bookmark', 16) }} Save this page</button></div>
   </form>
 </dialog>
 {% endmacro %}

@@ -1,0 +1,8 @@
+{% import "_macros.html" as m %}
+{# A Manage page inside the settings panel (_shell.html): the same content under a row of tabs, no page around it. #}
+<nav class="settings-tabs" aria-label="Settings">
+  {% for key, label, href in panel_tabs %}<a class="settings-tab{% if section == key %} on{% endif %}" href="{{ href }}"{% if section == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+{% if flash %}<div class="flash flash-ok" role="status">{{ m.icon('check', 14) }} {{ flash }}</div>{% endif %}
+{% if error %}<div class="flash flash-error" role="alert">{{ m.icon('warning', 14) }} {{ error }}</div>{% endif %}
+{% block content %}{% endblock %}

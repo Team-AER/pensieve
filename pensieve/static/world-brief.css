@@ -8,8 +8,6 @@
   overflow-wrap: anywhere;
 }
 
-.wb-nav.seg { display: inline-flex; max-inline-size: 100%; }
-.wb-nav .seg-btn { justify-content: center; text-align: center; text-decoration: none; }
 .wb-masthead { margin: 1.6rem 0 1.2rem; }
 .wb-masthead h1 {
   margin: 0 0 .55rem;
@@ -279,8 +277,6 @@
 
 @media (max-width: 760px) {
   .wb { padding: .85rem 1rem 2.5rem; }
-  .wb-nav.seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); inline-size: 100%; }
-  .wb-nav .seg-btn { min-block-size: 44px; block-size: auto; padding: .2rem .25rem; white-space: normal; line-height: 1.15; }
   .wb-masthead { margin-top: 1.15rem; }
   .wb-masthead h1 { font-size: clamp(1.85rem, 8vw, 2.7rem); text-wrap: wrap; }
   .wb-edition-meta { column-gap: .55rem; }

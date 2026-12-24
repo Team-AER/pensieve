@@ -1,17 +1,20 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
 {% import "_shell.html" as shell with context %}
-{% block title %}{{ 'Weekly review' if kind == 'weekly' else ("The paper" if kind == 'paper' else "Today's digest") }} · Pensieve{% endblock %}
+{% set page_title = 'Weekly review' if kind == 'weekly' else "Today's digest" %}
+{% block title %}{{ 'Weekly review' if kind == 'weekly' else "Today's digest" }} · Pensieve{% endblock %}
 {% block body %}
-<div class="app page" id="app" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
-  {{ shell.topbar(user, 'insights') }}
-  <main class="page-body" id="main" tabindex="-1">
-    <div class="insights" id="insight">
-      {% if kind == 'paper' %}{% include "partials/paper_body.html" %}{% else %}{% include "partials/insight_body.html" %}{% endif %}
+<div class="app page" id="app" data-pane="list" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+  <div class="panes">
+    {{ shell.sidebar() }}
+    <div class="pane-page">
+      {{ shell.topbar(page_title) }}
+      <main class="page-body" id="main" tabindex="-1">
+        <div class="insights" id="insight">{% include "partials/insight_body.html" %}</div>
+      </main>
     </div>
-  </main>
-  {{ shell.tabbar('insights') }}
+  </div>
   {{ shell.overlays() }}
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ static('reader.js') }}" defer></script><script src="{{ static('paper-motion.js') }}" defer></script><script src="{{ static('edition-audio.js') }}" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ static('reader.js') }}" defer></script>{% endblock %}

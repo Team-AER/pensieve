@@ -1,18 +1,14 @@
 {% import "_macros.html" as m %}
-{% if ai and ai.summary %}
-<section class="ai-card" aria-label="AI summary">
-  <div class="ai-card-head"><span class="eyebrow eyebrow-ai">{{ m.icon('sparkle', 14) }} Summary</span><span class="faint">{{ ai.model }}</span></div>
-  {% set blocks = ai.summary|summary_blocks %}
-  <div class="ai-summary">
-    {% if blocks.bullets %}<ul class="ai-summary-bullets">{% for b in blocks.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
-    {% if blocks.why %}<p class="ai-summary-why"><span class="eyebrow eyebrow-ai">Why it matters</span>{{ blocks.why }}</p>{% endif %}
-  </div>
+{# Pensieve's own words about the story, set in the interface's face so they never read as the publisher's. #}
+{% if summary %}
+{% set blocks = summary|summary_blocks %}
+<section class="in-short" aria-label="In short">
+  <h3 class="in-short-title">In short</h3>
+  {% if blocks.bullets %}<ul>{% for b in blocks.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
+  {% if blocks.why and show_why %}<p class="in-short-why"><b>Why it matters.</b> {{ blocks.why }}</p>{% endif %}
 </section>
 {% elif error %}
-<div class="ai-card" role="alert"><div class="ai-card-head"><span class="eyebrow eyebrow-ai">{{ m.icon('warning', 14) }} Summary failed</span></div><span class="muted">{{ error }}</span> <div><button type="button" class="btn btn-sm btn-ai" hx-post="/items/{{ item.id }}/summarize" hx-target="#summary-{{ item.id }}" hx-swap="innerHTML" hx-indicator="this">{{ m.icon('refresh', 14) }} Retry</button></div></div>
+<div class="in-short" role="alert"><p>{{ error }}</p><button type="button" class="btn btn-sm" hx-post="/items/{{ item.id }}/summarize" hx-target="#summary-{{ item.id }}" hx-swap="innerHTML" hx-indicator="this">Try again</button></div>
 {% elif pending %}
-<div class="ai-card ai-pending" hx-get="/items/{{ item.id }}/summary?n={{ n or 1 }}" hx-trigger="every 2s" hx-swap="outerHTML" aria-busy="true">
-  <span class="eyebrow eyebrow-ai"><span class="live-dot"></span> Summarizing</span>
-  <span class="muted">Asking the local model… this usually takes a few seconds.</span>
-</div>
+<div class="in-short in-short-wait" hx-get="/items/{{ item.id }}/summary?n={{ n or 1 }}{% if old %}&amp;old={{ old }}{% endif %}" hx-trigger="every 2s" hx-swap="outerHTML" aria-busy="true"><span class="live-dot"></span> {{ 'Rewriting' if old else 'Writing' }} the summary. This usually takes a few seconds.</div>
 {% endif %}

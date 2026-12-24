@@ -1,4 +1,4 @@
-{% extends "manage/layout.html" %}
+{% extends layout|default("manage/layout.html") %}
 {% import "_macros.html" as m %}
 {% block mtitle %}Feed review{% endblock %}
 {% block content %}<div class="reading-choices">
@@ -21,10 +21,10 @@
 {% if ev.only_here %}<details><summary>Coverage you would lose ({{ ev.only_here|length }} stories)</summary>{% for item in ev.only_here[:10] %}<p><a href="/items/{{ item.id }}">{{ item.title }}</a></p>{% endfor %}</details>{% endif %}
 <form class="field-row" method="post" action="/manage/feed-review/action">{{ m.csrf_field(csrf_token) }}<input type="hidden" name="feed_id" value="{{ ev.feed.id }}"><input type="hidden" name="review_token" value="{{ review_token }}"><input type="hidden" name="suggested_action" value="{{ panel.action or '' }}">
 <button class="btn" type="submit" name="action" value="{{ 'unkeep' if ev.feed.essential else 'keep' }}">{{ 'Remove essential flag' if ev.feed.essential else 'Keep · essential' }}</button>
-<button class="btn" type="submit" name="action" value="limit">Limit in paper</button><label for="limit-{{ ev.feed.id }}">Stories/day in paper</label><input class="input input-sm" type="number" id="limit-{{ ev.feed.id }}" name="limit" value="3" min="1" max="100">
+<button class="btn" type="submit" name="action" value="limit">Limit in Today</button><label for="limit-{{ ev.feed.id }}">Stories a day in Today</label><input class="input input-sm" type="number" id="limit-{{ ev.feed.id }}" name="limit" value="3" min="1" max="100">
 <button class="btn" type="submit" name="action" value="{{ 'normal' if ev.feed.delivery == 'quiet' else 'quiet' }}">{{ 'Normal delivery' if ev.feed.delivery == 'quiet' else 'Quiet' }}</button>
 <button class="btn" type="submit" name="action" value="pause">Pause</button><button class="btn" type="submit" name="action" value="unfollow">Unfollow</button>
-</form><p class="muted">Quiet removes this feed from All unread and its total badge, keeps fetching, and keeps it in the paper and its own view. Third-party clients show Quiet feeds normally. Pause stops fetching; unfollow keeps saved work.</p><a href="/manage/rules">Filter topics with keyword rules</a>
+</form><p class="muted">Quiet removes this feed from Unread and its total badge, keeps fetching, and keeps it in Today and its own view. Third-party clients show Quiet feeds normally. Pause stops fetching; unfollow keeps saved work.</p><a href="/manage/rules">Filter topics with keyword rules</a>
 </section>{% else %}<section class="card"><p>Follow some sources to begin. Reviews work without AI.</p><a class="btn" href="/discover">Discover streams</a></section>{% endfor %}
 {% if events %}<section class="card"><h2>Recent changes</h2>{% for event in events %}<form class="field-row" method="post" action="/manage/feed-review/undo/{{ event.id }}">{{ m.csrf_field(csrf_token) }}<span>{{ event.action }} · {{ event.created_at|timeago }}</span><button class="btn btn-sm" type="submit">Undo</button></form>{% endfor %}<p class="muted">Undo is available for the latest change to each retained feed.</p></section>{% endif %}
 </div>{% endblock %}

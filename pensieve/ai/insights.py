@@ -68,12 +68,13 @@ TOP_TAGS_DAYS = 90
 
 
 class ItemRef(NamedTuple):
-    """The four item columns the digest and review need; loading full rows for a month of items is wasteful."""
+    """The item columns the digest, review and Today need; loading full rows for a month of items is wasteful."""
 
     id: uuid.UUID
     feed_id: uuid.UUID
     published_at: datetime
     title: str
+    url: str | None = None
 
 
 def _tz() -> ZoneInfo:
@@ -103,7 +104,9 @@ async def _items_between(
     session: AsyncSession, user_id: uuid.UUID, start: datetime, end: datetime
 ) -> list[ItemRef]:
     stmt = (
-        select(models.Item.id, models.Item.feed_id, models.Item.published_at, models.Item.title)
+        select(
+            models.Item.id, models.Item.feed_id, models.Item.published_at, models.Item.title, models.Item.url
+        )
         .where(
             models.Item.feed_id.in_(user_feed_ids(user_id)),
             models.Item.published_at >= start,

@@ -1,4 +1,4 @@
-{% extends "manage/layout.html" %}
+{% extends layout|default("manage/layout.html") %}
 {% import "_macros.html" as m %}
 {% block mtitle %}Import and export{% endblock %}
 {% block content %}

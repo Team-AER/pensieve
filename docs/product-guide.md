@@ -5,8 +5,8 @@ self-hosted household reader. Start with the [installation instructions](../READ
 
 ## Product landing page
 
-The [public product page](https://aer.app/pensieve/) introduces the paper, memory, sync/save and self-hosting
-workflows. Its illustrated desktop/mobile reader uses sample content. The daily paper ranks stories by
+The [public product page](https://aer.app/pensieve/) introduces Today (the daily paper), memory, sync/save and self-hosting
+workflows. Its illustrated desktop/mobile reader uses sample content. Today ranks stories by
 similarity to what you open and star, groups multiple sources, and offers a **Safe to skip** action for
 low-interest/repeated coverage. Those features depend on your reading history and configured AI processing;
 the illustration's counts and scores are examples.
@@ -15,7 +15,7 @@ the illustration's counts and scores are examples.
 
 The sign-in and setup screens use Pensieve's mark and orbital artwork alongside a focused account form.
 A new server redirects to `/setup`, where the first account becomes the administrator. That account lands
-on **Manage → Feeds**. Afterward, the admin can create household accounts; readers sign in using the account
+on **Settings → Feeds**. Afterward, the admin can create household accounts; readers sign in using the account
 the admin provided. An account with no RSS subscriptions also lands on the feed setup page after sign-in.
 
 Add a feed or site URL, or use **Import OPML** to bring subscriptions from another reader. Folders organize
@@ -24,8 +24,14 @@ has their own subscriptions and reading state.
 
 ## Read and find articles
 
-The reader has navigation, item-list and article panes, with mobile pane switching and keyboard shortcuts.
-Use **All unread**, **All items**, **Starred**, folders and tags to narrow the list. The reading menu adjusts
+**Today** is home: a front page, then your sections, with one row per story however many sources ran it. The
+strip under the date jumps to a section, and the tick beside a section marks it read, with **Undo**. Read stories
+stay in place, dimmed, until the page is next compiled. Choose sections, their order and daily limits under
+**Settings → Today**. If AI is off, home is **Unread** instead.
+
+Opening a story folds the list beside it; **Next story**, `j`/`k` or a swipe moves on, and Back or Esc returns to
+where you were. On a phone, the list and the story each take the whole screen, and the menu holds the sidebar.
+Use **Unread**, **Starred**, folders and tags to narrow the list. The reading menu adjusts
 font, text size, line height, width and alignment. Reader mode extracts article text, and **Search** finds
 stored content. Notes and stars keep useful items close at hand.
 
@@ -35,7 +41,7 @@ browser while disconnected.
 
 ## Save pages for later
 
-Use **Save** in the app, or configure the bookmarklet and phone sharing under **Manage → Saving and archive**.
+Use **Save** in the app, or configure the bookmarklet and phone sharing under **Settings → All settings → Saving and archive**.
 The [browser extension](../extension/README.md) can submit the current tab's rendered HTML when enabled.
 API clients can save with `POST /api/v1/save` and a bearer token created in Pensieve.
 
@@ -44,22 +50,21 @@ article text, a static page copy, images, a full-page screenshot and original HT
 the archive too. Without S3 credentials, saving retains article text only. Pocket, Instapaper and bookmark
 exports can be imported in the background.
 
-## Optional AI and Insights
+## Optional AI and briefings
 
-Configure an OpenAI-compatible gateway and model choices under **Manage → AI and memory**. Local inference
+Configure an OpenAI-compatible gateway and model choices under **Settings → AI**. Local inference
 keeps model processing on your network only when the configured gateway and its backing models run there.
 Feed fetching and page capture still access source websites.
 
 Model-backed features include categorization, story grouping, article summaries, reader memory and
-analytics insights. **Insights** also hosts the daily paper: sectioned stories with duplicate coverage
-grouped into one row. The paper is compiled from stored results without a fresh model call; earlier
+the digest, weekly review and World Brief, which open from the clock on **Today**. Today itself is compiled from stored results without a fresh model call; earlier
 categorization, grouping and summaries can require inference. Feedback and notes help personalize it.
 
-**Ask** (an article's toolbar, a paper story, or the `c` key) opens a chat about that article. Answers come
+**Ask** (the field under an article, or the `c` key) opens a chat about that article. Answers come
 from the article first; when it leaves something out and **Web** is on, the model plans a few searches, the
 bundled SearXNG sends them to public search engines, and the pages found are read and cited as numbered
 sources. Each article keeps its conversation; **New chat** clears it. Turn Web off to keep a question to the
-article, or turn chat off under **Manage → AI and memory**.
+article, or turn it off under **Settings → AI**.
 
 Set `PENSIEVE_AI_ENABLED=false` to use the core reader without model processing. See
 [configuration](../README.md#configuration) for gateway, timezone and concurrency settings.
@@ -67,7 +72,7 @@ Set `PENSIEVE_AI_ENABLED=false` to use the core reader without model processing.
 ## Use another reading client
 
 Pensieve exposes Google Reader and Fever-compatible sync APIs for clients such as Reeder and NetNewsWire.
-Create credentials under **Manage → API tokens** and follow the client’s custom-server configuration.
+Create credentials under **Settings → All settings → API tokens** and follow the client’s custom-server configuration.
 Tokens also support programmatic saving; keep them private.
 
 Google Reader items also carry a non-standard `pensieve` object that other clients ignore: your AI
@@ -80,7 +85,7 @@ more text than the feed. Keys without data, and the whole object when empty, are
 **Unfollow** stops polling and removes a feed from the reader's subscription lists, unread counts,
 paper, clustering, OPML export and sync subscription lists. It keeps the feed identity, reading state,
 notes and saved-page archives. Search and Starred continue to show retained articles. Restore it from
-**Manage → Feeds → Unfollowed**, or add its URL or import it again, to resume the same subscription.
+**Settings → All settings → Feeds → Unfollowed**, or add its URL or import it again, to resume the same subscription.
 
 **Pause** keeps a subscription visible but stops fetching. **Resume feeds paused by errors** only
 resumes feeds stopped after repeated fetch failures; it leaves user pauses, feeds returning HTTP 410,
@@ -94,7 +99,7 @@ The normal `PENSIEVE_ITEM_RETENTION_DAYS` policy (730 days by default) still app
 
 ## Start from curated streams
 
-Open **Manage → Discover** (also offered beside URL entry and OPML import on the first sign-in).
+Open **Settings → All settings → Discover** (also offered beside URL entry and OPML import on the first sign-in).
 Search streams by topic or language, preview recent articles, and choose the sources you want. Light
 sources are checked initially; comprehensive sources are optional. Following puts new subscriptions
 in a folder named after the stream. Existing subscriptions keep their folders. An overlapping source
@@ -131,7 +136,7 @@ Nothing is retired, added or unfollowed merely because the catalog changes.
 
 ## Review your feed volume
 
-**Manage → Feed review** works with AI disabled. It shows each feed's last 30 days: sample size,
+**Settings → All settings → Feed review** works with AI disabled. It shows each feed's last 30 days: sample size,
 stories per day, exact URL/hash copies, estimated shared stories, how often it published first, and
 stories found only in that feed, including the ones you opened, starred or noted. Examples link to
 articles so you can judge what another source keeps and what you would lose.
@@ -155,8 +160,8 @@ Choose one action at a time:
 
 - **Keep · essential** protects the feed. Removing the flag is explicit; Keep still suppresses suggestions
   for 90 days.
-- **Limit in paper** uses the paper's existing per-feed daily limit; it does not mark anything read.
-- **Quiet** keeps fetching and remains in its own view, All items and the paper, while leaving All unread
+- **Limit in Today** uses Today's per-feed daily limit; it does not mark anything read.
+- **Quiet** keeps fetching and remains in its own view, All items and Today, while leaving Unread
   and its total badge. **Normal delivery** reverses it. Third-party clients show Quiet feeds normally.
 - **Pause** stops fetching; **Unfollow** uses the retained-data lifecycle described above.
 - **Rules and filters** links to existing keyword filtering for topic-level changes.

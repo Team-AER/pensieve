@@ -1,4 +1,4 @@
-{% extends "manage/layout.html" %}
+{% extends layout|default("manage/layout.html") %}
 {% import "_macros.html" as m %}
 {% block mtitle %}Feeds{% endblock %}
 {% block content %}
@@ -13,7 +13,7 @@
     <form class="filters-row" method="get" action="/manage/feeds" role="search">
       <div class="search"><span>{{ m.icon('search', 14) }}</span><input type="search" name="q" value="{{ q }}" placeholder="Filter feeds" aria-label="Filter feeds"></div>
       <select class="input input-sm" name="folder" aria-label="Folder" onchange="this.form.requestSubmit()">
-        <option value="">All folders</option><option value="inbox"{% if folder == 'inbox' %} selected{% endif %}>Inbox (unfiled)</option>
+        <option value="">All folders</option><option value="inbox"{% if folder == 'inbox' %} selected{% endif %}>No folder</option>
         {% for f in folders %}<option value="{{ f.id }}"{% if folder == f.id|string %} selected{% endif %}>{{ f.name }}</option>{% endfor %}
       </select>
       <button class="btn" type="submit">Filter</button>
@@ -53,9 +53,9 @@
         <div class="suggest-row">
           <span class="chip chip-ai" title="AI suggestion{% if r.feed.suggested_folder_confidence %}, {{ (r.feed.suggested_folder_confidence * 100)|round|int }}% confident{% endif %}">{{ m.icon('sparkle', 12) }}{{ r.suggested_name }} · suggested</span>
           <form method="post" action="/manage/feeds/{{ r.feed.id }}/accept-suggestion">{{ m.csrf_field(csrf_token) }}<button class="btn btn-sm btn-accent" type="submit">Accept</button></form>
-          <form method="post" action="/manage/feeds/{{ r.feed.id }}/dismiss-suggestion">{{ m.csrf_field(csrf_token) }}<button class="btn btn-sm btn-ghost" type="submit" title="Keep in Inbox and drop this suggestion">Dismiss</button></form>
+          <form method="post" action="/manage/feeds/{{ r.feed.id }}/dismiss-suggestion">{{ m.csrf_field(csrf_token) }}<button class="btn btn-sm btn-ghost" type="submit" title="Leave without a folder and drop this suggestion">Dismiss</button></form>
         </div>
-      {% else %}<span class="muted">Inbox</span>{% endif %}
+      {% else %}<span class="muted">No folder</span>{% endif %}
     </td>
     <td data-th="Health">
       <div class="cell-stack">
@@ -82,7 +82,7 @@
           <form method="post" action="/manage/feeds/{{ r.feed.id }}/rename" class="menu-form">{{ m.csrf_field(csrf_token) }}<label class="sr-only" for="title-{{ r.feed.id }}">Title</label><input class="input input-sm" id="title-{{ r.feed.id }}" name="title" value="{{ r.feed.title }}"><button class="btn btn-sm" type="submit">Rename</button></form>
           <form method="post" action="/manage/feeds/{{ r.feed.id }}/move" class="menu-form">{{ m.csrf_field(csrf_token) }}
             <label class="sr-only" for="move-{{ r.feed.id }}">Move to folder</label>
-            <select class="input input-sm" id="move-{{ r.feed.id }}" name="folder_id"><option value="">Inbox</option>{% for f in folders %}<option value="{{ f.id }}"{% if r.feed.folder_id == f.id %} selected{% endif %}>{{ f.name }}</option>{% endfor %}</select>
+            <select class="input input-sm" id="move-{{ r.feed.id }}" name="folder_id"><option value="">No folder</option>{% for f in folders %}<option value="{{ f.id }}"{% if r.feed.folder_id == f.id %} selected{% endif %}>{{ f.name }}</option>{% endfor %}</select>
             <button class="btn btn-sm" type="submit">Move</button>
           </form>
           <form method="post" action="/manage/feeds/{{ r.feed.id }}/open-mode" class="menu-form">{{ m.csrf_field(csrf_token) }}

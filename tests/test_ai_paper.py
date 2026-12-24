@@ -210,11 +210,10 @@ async def test_tuning_ranks_briefs_and_orders_auto_sections(session, user):
     story = next(s for s in ai["stories"] if s["key"] == f"c:{w['cluster'].id}")
     # business carries 0.61 of the story's 1.72 tag weight: -3 * 0.355 + mean(-1, 1, -1)
     assert story["boost"] == -1.4 and story["sources"] == 3
-    assert [s["item_id"] for s in ai["stories"]][:2] == [
-        str(w["ai2"].id),
-        str(w["ai3"].id),
-    ]  # newest first on a tie
-    assert ai["stories"][2]["key"] == f"c:{w['cluster'].id}" and [s["item_id"] for s in ai["brief"]] == [
+    assert ai["stories"][0]["item_id"] == str(w["ai2"].id)
+    # the other boosted single outranks the story too, but it is read: what is left comes first
+    assert ai["stories"][2]["item_id"] == str(w["ai3"].id) and ai["stories"][2]["score"] > story["score"]
+    assert ai["stories"][1]["key"] == f"c:{w['cluster'].id}" and [s["item_id"] for s in ai["brief"]] == [
         str(w["ai1"].id)
     ]
     # with min_sources=2 the story's effective 0.44 sources send it to "In brief"; the boosted singles stay out
@@ -280,24 +279,34 @@ def test_tuning_config_apply_and_summary():
     assert paper.config_from_form(Form(reset_tuning="1"), cfg)["tuning"] == {"tags": {}, "feeds": {}}
 
 
-async def test_without_read_pulls_folded_stories_up(monkeypatch):
+async def test_read_state_marks_stories_where_they_stand(monkeypatch):
     ids = [uuid.uuid4() for _ in range(6)]
     stories = [
         {"key": f"s{n}", "read": False, "folded": n >= 3, "members": [{"item_id": str(i)}]}
-        for n, i in enumerate(ids)
+        for n, i in enumerate(ids[:4])
     ]
-    body = {"story_count": 6, "sections": [{"key": "ai", "stories": stories, "brief": []}]}
+    two = {"key": "two", "read": False, "folded": True, "members": [{"item_id": str(i)} for i in ids[4:]]}
+    body = {"sections": [{"key": "ai", "stories": stories, "brief": [two]}]}
 
     async def read_ids(session, user_id, item_ids):
-        return set(ids[:2])  # two of the three visible stories were read
+        return {*ids[:2], ids[4]}  # two of the three visible stories, and one copy of the two-source one
 
     monkeypatch.setattr(paper, "_read_ids", read_ids)
-    out = await paper.without_read(None, uuid.uuid4(), body)
-    kept = out["sections"][0]["stories"]
-    assert [s["key"] for s in kept] == ["s2", "s3", "s4", "s5"]
-    # still three shown, one behind "Show more"; the stored edition is untouched
-    assert [s["folded"] for s in kept] == [False, False, False, True]
-    assert [s["folded"] for s in body["sections"][0]["stories"]] == [False, False, False, True, True, True]
+    sec = (await paper.with_read_state(None, uuid.uuid4(), body))["sections"][0]
+    # nothing moves under the reader: read stories keep their row, and what was folded stays folded
+    assert [(s["key"], s["read"], s["folded"]) for s in sec["stories"]] == [
+        ("s0", True, False),
+        ("s1", True, False),
+        ("s2", False, False),
+        ("s3", False, True),
+    ]
+    # a story is read once every copy is
+    assert sec["brief"][0]["read"] is False and [m["read"] for m in sec["brief"][0]["members"]] == [
+        True,
+        False,
+    ]
+    assert (sec["count"], sec["unread"]) == (5, 3)
+    assert not any(s["read"] for s in body["sections"][0]["stories"])  # the stored edition is untouched
 
 
 async def seed_volume_world(session, user):
@@ -366,7 +375,9 @@ async def test_front_page_takes_the_best_unread_with_at_most_two_per_source(sess
     await session.commit()
     body = await paper.compile_paper(session, user, paper.today())
     assert titles(section_map(body)[paper.FRONT_KEY]["stories"]) == ["Bulk 1", "Bulk 2", "Quiet essay"]
-    assert titles(section_map(body)["ai"]["stories"])[0] == "Bulk 0"  # still in its section, read
+    assert (
+        titles(section_map(body)["ai"]["stories"])[-1] == "Bulk 0"
+    )  # still in its section, after the unread
     # 0 turns it off
     user.settings = {"paper": {"front_page": 0, "min_section": 1}}
     body = await paper.compile_paper(session, user, paper.today())
@@ -451,36 +462,16 @@ def test_front_page_and_daily_limit_config():
     assert out["front_page"] == 10 and out["feed_limits"] == {fid: 7, other: 4}
 
 
-async def test_without_read_never_folds_kept_stories():
-    ids = [uuid.uuid4() for _ in range(5)]
-    stories = [
-        {"key": "k", "read": False, "folded": False, "kept": True, "members": [{"item_id": str(ids[0])}]},
-        *[
-            {"key": f"s{n}", "read": False, "folded": n >= 2, "members": [{"item_id": str(i)}]}
-            for n, i in enumerate(ids[1:], start=1)
-        ],
-    ]
-    body = {"story_count": 5, "sections": [{"key": "ai", "stories": stories, "brief": []}]}
-
-    async def read_ids(session, user_id, item_ids):
-        return {ids[1]}
-
-    import pensieve.ai.paper as mod
-
-    original = mod._read_ids
-    mod._read_ids = read_ids
-    try:
-        out = await paper.without_read(None, uuid.uuid4(), body)
-    finally:
-        mod._read_ids = original
-    kept = out["sections"][0]["stories"]
-    # one row was shown besides the kept story; reading it pulls s2 up, s3 and s4 stay folded
-    assert [(s["key"], s["folded"]) for s in kept] == [
-        ("k", False),
-        ("s2", False),
-        ("s3", True),
-        ("s4", True),
-    ]
+async def test_compile_shows_what_is_left_before_what_is_read(session, user):
+    w = await seed_volume_world(session, user)
+    user.settings = {"paper": {"front_page": 0, "min_section": 1, "per_section": 2}}
+    session.add_all(make_state(user, i, read=True, read_at=i.published_at) for i in w["b"][:2])
+    await session.commit()
+    ai = section_map(await paper.compile_paper(session, user, paper.today()))["ai"]
+    # Bulk 0 and 1 score best, but the section's two rows go to unread stories
+    assert not any(s["read"] for s in ai["stories"][:5]) and all(s["read"] for s in ai["stories"][5:])
+    assert [s["folded"] for s in ai["stories"]] == [False, False, True, True, True, True, True]
+    assert (ai["count"], ai["unread"]) == (7, 5)
 
 
 async def test_small_tags_join_everything_else(session, user):

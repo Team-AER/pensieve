@@ -1,15 +1,18 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
 {% import "_shell.html" as shell with context %}
-{% block title %}{% block mtitle %}Manage{% endblock %} · Pensieve{% endblock %}
+{% block title %}{% block mtitle %}Settings{% endblock %} · Pensieve{% endblock %}
 {% block body %}
-<div class="app page" id="app" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
-  {{ shell.topbar(user, 'manage') }}
+<div class="app page" id="app" data-pane="list" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+  <div class="panes">
+  {{ shell.sidebar() }}
+  <div class="pane-page">
+  {{ shell.topbar('Settings') }}
   <div class="manage">
-    <nav class="manage-nav" aria-label="Manage sections">
-      <div class="eyebrow nav-eyebrow">Manage</div>
+    <nav class="manage-nav" aria-label="Settings sections">
+      <div class="nav-label">Settings</div>
       {% for key, label, href in sections %}<a class="nav-item{% if section == key %} active{% endif %}" href="{{ href }}" {% if section == key %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
-      <div class="eyebrow nav-eyebrow">Account</div>
+      <div class="nav-label">Account</div>
       {% for key, label, href in account_sections %}{% if key != 'users' or user.role.value == 'admin' %}<a class="nav-item{% if section == key %} active{% endif %}" href="{{ href }}" {% if section == key %}aria-current="page"{% endif %}>{{ label }}</a>{% endif %}{% endfor %}
       <form method="post" action="/logout" class="signout" hx-boost="false">{{ m.csrf_field(csrf_token) }}<button class="nav-item nav-button" type="submit">Sign out</button></form>
     </nav>
@@ -19,7 +22,8 @@
       {% block content %}{% endblock %}
     </main>
   </div>
-  {{ shell.tabbar('manage') }}
+  </div>
+  </div>
   {{ shell.overlays() }}
 </div>
 {% endblock %}

@@ -345,25 +345,14 @@ async def test_model_failure_reports_an_error_and_saves_nothing(client, session,
     assert not web_chat._RUNNING
 
 
-def test_paper_story_offers_ask():
-    """The paper template gets the button and a slot for the panel (rendered via the story partial)."""
-    from pensieve.web.templating import env
-
-    html = env.get_template("partials/paper_story.html").render(
-        story={
-            "key": "k:1",
-            "item_id": "abc",
-            "title": "T",
-            "members": [],
-            "feeds": [],
-            "sources": 1,
-            "published_at": None,
-            "copies": 1,
-        },
-        edition={"id": "e"},
-        config={"show_summaries": False},
-        csrf_token="t",
-        chat_on=True,
-        chatted={"abc"},
-    )
-    assert 'data-chat-open="abc"' in html and "Continue chat" in html and 'id="chat-slot-abc"' in html
+async def test_story_offers_ask_only_when_chat_is_on(client, session, user):
+    feed = await seed_feed(session, user, "Feed")
+    item = await seed_item(session, feed, "Ask me")
+    await login(client, user)
+    page = (await client.get(f"/items/{item.id}")).text
+    assert "data-ask-form" in page and f'data-chat-open="{item.id}"' in page
+    assert f'id="chat-slot-{item.id}"' in page
+    user.settings = {**(user.settings or {}), "chat": False}
+    await session.commit()
+    page = (await client.get(f"/items/{item.id}")).text
+    assert "data-ask-form" not in page and "data-chat-open" not in page

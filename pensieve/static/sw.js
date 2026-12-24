@@ -4,9 +4,9 @@
 const BUILD = new URL(self.location.href).searchParams.get('v') || 'dev';
 const VERSION = 'pensieve-' + BUILD;
 const V = '?v=' + BUILD;
-const SHELL = ['/static/app.css' + V, '/static/web.css' + V, '/static/fonts.css' + V, '/static/app.js' + V, '/static/reader.js' + V, '/static/vendor/htmx.min.js' + V,
+const SHELL = ['/static/app.css' + V, '/static/web.css' + V, '/static/today.css' + V, '/static/fonts.css' + V, '/static/app.js' + V, '/static/reader.js' + V, '/static/vendor/htmx.min.js' + V,
   '/static/icon.svg' + V, '/static/icon-192.png' + V, '/static/manifest.webmanifest' + V,
-  '/static/fonts/fraunces-latin.woff2', '/static/fonts/fraunces-latin-ext.woff2', '/static/fonts/fraunces-vietnamese.woff2', '/static/fonts/instrument-sans-latin.woff2', '/static/fonts/instrument-sans-latin-ext.woff2'];
+  '/static/fonts/instrument-sans-latin.woff2', '/static/fonts/instrument-sans-latin-ext.woff2'];
 const DB_NAME = 'pensieve-offline';
 const STORE = 'queue';
 
